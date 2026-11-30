@@ -178,6 +178,91 @@ const httpFallback = new FallbackProxyContext({
 });
 await assert.rejects(() => httpFallback.fetchJson("https://example.com/missing"), /HTTP 404/);
 assert.equal(httpFallbackCalls, 1);
+
+// Verify fallback curl args enable redirect following (preserving POST across 301/302)
+{
+  const redirectCtx = new FallbackProxyContext({
+    enabled: true,
+    proxyUrl: "http://127.0.0.1:7890",
+    requestAttempts: 1,
+    retryDelayMs: 0,
+  });
+  const getArgs = redirectCtx.buildCurlArgs("https://example.com/a");
+  assert.ok(getArgs.includes("-L"));
+  assert.equal(getArgs[getArgs.indexOf("--max-redirs") + 1], "5");
+  assert.ok(!getArgs.includes("--post301"));
+
+  const postArgs = redirectCtx.buildCurlArgs("https://example.com/a", {
+    method: "POST",
+    body: '{"shop_no":"S1"}',
+  });
+  assert.ok(postArgs.includes("-L"));
+  assert.equal(postArgs[postArgs.indexOf("--max-redirs") + 1], "5");
+  assert.ok(postArgs.includes("--post301"));
+  assert.ok(postArgs.includes("--post302"));
+
+  // End-to-end test: real curl via local HTTP proxy follows 301 redirect while preserving POST JSON body
+  const targetServer = createServer(async (req, res) => {
+    if (req.url === "/old-api") {
+      res.writeHead(301, { location: "/new-api" });
+      res.end();
+      return;
+    }
+    if (req.url === "/new-api") {
+      let body = "";
+      for await (const chunk of req) body += chunk;
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ method: req.method, data: JSON.parse(body) }));
+      return;
+    }
+    res.writeHead(404).end();
+  });
+  await new Promise((resolve) => targetServer.listen(0, "127.0.0.1", resolve));
+  const targetPort = targetServer.address().port;
+
+  const proxyServer = createServer(async (req, res) => {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const body = Buffer.concat(chunks);
+    const upstream = await fetch(req.url, {
+      method: req.method,
+      headers: {
+        "content-type": req.headers["content-type"] || "application/json",
+      },
+      ...(req.method !== "GET" && req.method !== "HEAD" ? { body } : {}),
+      redirect: "manual",
+    });
+    const outHeaders = {};
+    if (upstream.headers.get("location")) outHeaders.location = upstream.headers.get("location");
+    if (upstream.headers.get("content-type")) outHeaders["content-type"] = upstream.headers.get("content-type");
+    res.writeHead(upstream.status, outHeaders);
+    res.end(Buffer.from(await upstream.arrayBuffer()));
+  });
+  await new Promise((resolve) => proxyServer.listen(0, "127.0.0.1", resolve));
+  const proxyPort = proxyServer.address().port;
+
+  try {
+    const liveProxyFallback = new FallbackProxyContext({
+      enabled: true,
+      proxyUrl: `http://127.0.0.1:${proxyPort}`,
+      requestAttempts: 1,
+      retryDelayMs: 0,
+      timeoutSec: 10,
+    });
+    const result = await liveProxyFallback.fetchJson(`http://127.0.0.1:${targetPort}/old-api`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ shop_no: "S686505" }),
+    });
+    assert.deepEqual(result, {
+      method: "POST",
+      data: { shop_no: "S686505" },
+    });
+  } finally {
+    proxyServer.close();
+    targetServer.close();
+  }
+}
 assert.equal(shouldUseFallbackForError(Object.assign(new Error("HTTP 520"), { status: 520 })), true);
 assert.equal(shouldUseFallbackForError(Object.assign(new Error("HTTP 403"), { status: 403 })), true);
 assert.equal(shouldUseFallbackForError(Object.assign(new Error("HTTP 404"), { status: 404 })), false);
@@ -598,6 +683,11 @@ assert.ok(sources.sources.some((source) => source.adapter === "ldxp"));
 assert.ok(sources.sources.some((source) => source.adapter === "acg"));
 assert.ok(sources.sources.some((source) => source.adapter === "dujiao"));
 assert.ok(sources.sources.some((source) => source.adapter === "16688"));
+assert.ok(
+  sources.sources
+    .filter((source) => source.adapter === "16688")
+    .every((source) => new URL(source.url).host === "www.16688.store"),
+);
 assert.ok(sources.sources.length >= 30);
 assert.ok(!sources.sources.some((source) => source.id === "acg-caowo" || source.url === "https://caowo.store/"));
 assert.ok(!sources.sources.some((source) => source.id === "ldxp-kaka" || source.url === "https://pay.ldxp.cn/shop/D92VW084"));

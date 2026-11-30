@@ -868,6 +868,7 @@ export async function requestJson(url, {
         method,
         headers,
         body: body !== null ? JSON.stringify(body) : null,
+        maxRedirects: redirectsRemaining,
       });
     }
     throw error;

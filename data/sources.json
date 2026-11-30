@@ -535,7 +535,7 @@
       "name": "安安",
       "adapter": "16688",
       "enabled": true,
-      "url": "https://www.16688.com.cn/shop/S686505",
+      "url": "https://www.16688.store/shop/S686505",
       "token": "S686505"
     },
     {
@@ -543,7 +543,7 @@
       "name": "ai跑起来",
       "adapter": "16688",
       "enabled": true,
-      "url": "https://www.16688.com.cn/shop/S704668",
+      "url": "https://www.16688.store/shop/S704668",
       "token": "S704668"
     },
     {
@@ -551,7 +551,7 @@
       "name": "大鳄鱼官方代充",
       "adapter": "16688",
       "enabled": true,
-      "url": "https://www.16688.com.cn/shop/S191336",
+      "url": "https://www.16688.store/shop/S191336",
       "token": "S191336"
     },
     {
@@ -559,7 +559,7 @@
       "name": "钢铁侠AI",
       "adapter": "16688",
       "enabled": true,
-      "url": "https://www.16688.com.cn/shop/S387781",
+      "url": "https://www.16688.store/shop/S387781",
       "token": "S387781"
     },
     {
@@ -567,7 +567,7 @@
       "name": "Gemini家庭组源头【全程质保】 招代理分销 对接DC261012RD0X6K7I",
       "adapter": "16688",
       "enabled": true,
-      "url": "https://www.16688.com.cn/shop/S996304",
+      "url": "https://www.16688.store/shop/S996304",
       "token": "S996304"
     },
     {
@@ -575,7 +575,7 @@
       "name": "AI小店",
       "adapter": "16688",
       "enabled": true,
-      "url": "https://www.16688.com.cn/shop/S485596",
+      "url": "https://www.16688.store/shop/S485596",
       "token": "S485596"
     },
     {
@@ -583,7 +583,7 @@
       "name": "源头Ai供应/招代理",
       "adapter": "16688",
       "enabled": true,
-      "url": "https://www.16688.com.cn/shop/S122191",
+      "url": "https://www.16688.store/shop/S122191",
       "token": "S122191"
     },
     {
@@ -591,7 +591,7 @@
       "name": "珠世AI",
       "adapter": "16688",
       "enabled": true,
-      "url": "https://www.16688.com.cn/shop/S265669",
+      "url": "https://www.16688.store/shop/S265669",
       "token": "S265669"
     },
     {
@@ -599,23 +599,25 @@
       "name": "小北AI",
       "adapter": "16688",
       "enabled": true,
-      "url": "https://www.16688.com.cn/shop/S764490",
+      "url": "https://www.16688.store/shop/S764490",
       "token": "S764490"
     },
     {
       "id": "16688-s889034",
       "name": "效率所（广招代理，对接-码XIAOLV）",
       "adapter": "16688",
-      "enabled": true,
-      "url": "https://www.16688.com.cn/shop/S889034",
-      "token": "S889034"
+      "enabled": false,
+      "url": "https://www.16688.store/shop/S889034",
+      "token": "S889034",
+      "disabledAt": "2026-11-26T11:29:26.740Z",
+      "disabledReason": "店铺不存在或已关闭"
     },
     {
       "id": "16688-s631090",
       "name": "值得你信赖",
       "adapter": "16688",
       "enabled": true,
-      "url": "https://www.16688.com.cn/shop/S631090",
+      "url": "https://www.16688.store/shop/S631090",
       "token": "S631090"
     },
     {
@@ -623,7 +625,7 @@
       "name": "各种ai代充，成品号",
       "adapter": "16688",
       "enabled": true,
-      "url": "https://www.16688.com.cn/shop/S967696",
+      "url": "https://www.16688.store/shop/S967696",
       "token": "S967696"
     },
     {
@@ -631,7 +633,7 @@
       "name": "勇闯AI",
       "adapter": "16688",
       "enabled": true,
-      "url": "https://www.16688.com.cn/shop/S603222",
+      "url": "https://www.16688.store/shop/S603222",
       "token": "S603222"
     },
     {
@@ -639,7 +641,7 @@
       "name": "低价AI代冲",
       "adapter": "16688",
       "enabled": true,
-      "url": "https://www.16688.com.cn/shop/S162540",
+      "url": "https://www.16688.store/shop/S162540",
       "token": "S162540"
     },
     {
@@ -647,7 +649,7 @@
       "name": "智能优品",
       "adapter": "16688",
       "enabled": true,
-      "url": "https://www.16688.com.cn/shop/S414108",
+      "url": "https://www.16688.store/shop/S414108",
       "token": "S414108"
     },
     {
@@ -655,7 +657,7 @@
       "name": "Ai小店",
       "adapter": "16688",
       "enabled": true,
-      "url": "https://www.16688.com.cn/shop/S965138",
+      "url": "https://www.16688.store/shop/S965138",
       "token": "S965138"
     },
     {
@@ -663,7 +665,7 @@
       "name": "华润",
       "adapter": "16688",
       "enabled": true,
-      "url": "https://www.16688.com.cn/shop/S552918",
+      "url": "https://www.16688.store/shop/S552918",
       "token": "S552918"
     },
     {
@@ -671,7 +673,7 @@
       "name": "Galaxy小店",
       "adapter": "16688",
       "enabled": true,
-      "url": "https://www.16688.com.cn/shop/S298577",
+      "url": "https://www.16688.store/shop/S298577",
       "token": "S298577"
     },
     {
@@ -679,7 +681,7 @@
       "name": "可乐AI",
       "adapter": "16688",
       "enabled": true,
-      "url": "https://www.16688.com.cn/shop/S474636",
+      "url": "https://www.16688.store/shop/S474636",
       "token": "S474636"
     },
     {
@@ -687,7 +689,7 @@
       "name": "源头AI - Bot | 对接：team",
       "adapter": "16688",
       "enabled": true,
-      "url": "https://www.16688.com.cn/shop/S513295",
+      "url": "https://www.16688.store/shop/S513295",
       "token": "S513295"
     },
     {
@@ -695,7 +697,7 @@
       "name": "源头ai",
       "adapter": "16688",
       "enabled": true,
-      "url": "https://www.16688.com.cn/shop/S242359",
+      "url": "https://www.16688.store/shop/S242359",
       "token": "S242359"
     },
     {
@@ -703,7 +705,7 @@
       "name": "ai小铺",
       "adapter": "16688",
       "enabled": true,
-      "url": "https://www.16688.com.cn/shop/S170432",
+      "url": "https://www.16688.store/shop/S170432",
       "token": "S170432"
     },
     {
@@ -711,7 +713,7 @@
       "name": "谷歌账号",
       "adapter": "16688",
       "enabled": true,
-      "url": "https://www.16688.com.cn/shop/S495343",
+      "url": "https://www.16688.store/shop/S495343",
       "token": "S495343"
     },
     {
@@ -719,7 +721,7 @@
       "name": "凌小创ai",
       "adapter": "16688",
       "enabled": false,
-      "url": "https://www.16688.com.cn/shop/S402946",
+      "url": "https://www.16688.store/shop/S402946",
       "token": "S402946",
       "disabledAt": "2026-11-24T15:30:47.569Z",
       "disabledReason": "店铺不存在或已关闭"

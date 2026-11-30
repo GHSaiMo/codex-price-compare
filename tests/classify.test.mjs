@@ -1100,13 +1100,13 @@ const p16688 = normalize16688Product(
     stock_available_quantity: 13,
     stock_available_status: "normal",
   },
-  { id: "16688-s686505", name: "安安", url: "https://www.16688.com.cn/shop/S686505", adapter: "16688" },
+  { id: "16688-s686505", name: "安安", url: "https://www.16688.store/shop/S686505", adapter: "16688" },
   rules,
   { C915651: "各类接🐴" },
 );
 assert.equal(p16688.category, "sms");
 assert.equal(p16688.subtype, "codex_sms");
-assert.equal(p16688.url, "https://www.16688.com.cn/goods/G61857250");
+assert.equal(p16688.url, "https://www.16688.store/goods/G61857250");
 assert.equal(p16688.stockStatus, "in_stock");
 assert.equal(p16688.sourceCategory, "各类接🐴");
 
@@ -1835,7 +1835,7 @@ assert.equal(
 );
 assert.equal(
   classifyProduct("AI 1M Aple Pay", "保修范围排除 Codex、绕过Codex的工具", rules, {
-    url: "https://www.16688.com.cn/goods/G38024394",
+    url: "https://www.16688.store/goods/G38024394",
   }).subtype,
   "plus",
 );

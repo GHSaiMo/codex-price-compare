@@ -9,6 +9,7 @@ const DEFAULT_LOCAL_PORT = 7891;
 const DEFAULT_REQUEST_ATTEMPTS = 3;
 const DEFAULT_RETRY_DELAY_MS = 1000;
 const DEFAULT_REQUEST_TIMEOUT_SEC = 30;
+const DEFAULT_MAX_REDIRECTS = 5;
 const DOH_URL = "https://cloudflare-dns.com/dns-query";
 const PINNED_ADDRESS_ERROR_PATTERNS = [
   /SSL_ERROR_SYSCALL/,
@@ -315,9 +316,20 @@ export class FallbackProxyContext {
     throw lastError;
   }
 
-  buildCurlArgs(url, { method = "GET", headers = {}, body = null, connectTo = null } = {}) {
+  buildCurlArgs(url, {
+    method = "GET",
+    headers = {},
+    body = null,
+    connectTo = null,
+    maxRedirects = DEFAULT_MAX_REDIRECTS,
+  } = {}) {
     const timeoutSec = positiveInteger(this.config?.timeoutSec, DEFAULT_REQUEST_TIMEOUT_SEC);
+    const redirects = nonNegativeInteger(maxRedirects, DEFAULT_MAX_REDIRECTS);
     const args = ["-sS", "-m", String(timeoutSec)];
+    if (redirects > 0) {
+      args.push("-L", "--max-redirs", String(redirects));
+      if (method === "POST") args.push("--post301", "--post302");
+    }
     if (connectTo) args.push("--connect-to", connectTo);
     args.push(
       "-x",
@@ -350,13 +362,13 @@ export class FallbackProxyContext {
     return ip ? buildConnectTo(url, ip) : null;
   }
 
-  async fetchJson(url, { method = "GET", headers = {}, body = null } = {}) {
+  async fetchJson(url, { method = "GET", headers = {}, body = null, maxRedirects = DEFAULT_MAX_REDIRECTS } = {}) {
     if (this.config.sshHost) {
-      return this.fetchJsonOverSsh(url, { method, headers, body });
+      return this.fetchJsonOverSsh(url, { method, headers, body, maxRedirects });
     }
 
     await this.ensureTunnel();
-    const options = { method, headers, body };
+    const options = { method, headers, body, maxRedirects };
     try {
       return await this.curlJson(url, options, { attempts: 1 });
     } catch (error) {
@@ -367,17 +379,24 @@ export class FallbackProxyContext {
     }
   }
 
-  async fetchJsonOverSsh(url, { method = "GET", headers = {}, body = null } = {}) {
+  async fetchJsonOverSsh(url, { method = "GET", headers = {}, body = null, maxRedirects = DEFAULT_MAX_REDIRECTS } = {}) {
     const timeoutSec = positiveInteger(this.config?.timeoutSec, DEFAULT_REQUEST_TIMEOUT_SEC);
+    const redirects = nonNegativeInteger(maxRedirects, DEFAULT_MAX_REDIRECTS);
     const args = [
       "curl",
       "--compressed",
       "-sS",
       "-m",
       String(timeoutSec),
+    ];
+    if (redirects > 0) {
+      args.push("-L", "--max-redirs", String(redirects));
+      if (method === "POST") args.push("--post301", "--post302");
+    }
+    args.push(
       "-w",
       "\n__HTTP_STATUS__:%{http_code}",
-    ];
+    );
     for (const [name, value] of Object.entries(headers)) {
       args.push("-H", `${name}: ${value}`);
     }
