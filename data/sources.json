@@ -603,16 +603,6 @@
       "token": "S764490"
     },
     {
-      "id": "16688-s889034",
-      "name": "效率所（广招代理，对接-码XIAOLV）",
-      "adapter": "16688",
-      "enabled": false,
-      "url": "https://www.16688.store/shop/S889034",
-      "token": "S889034",
-      "disabledAt": "2026-11-26T11:29:26.740Z",
-      "disabledReason": "店铺不存在或已关闭"
-    },
-    {
       "id": "16688-s631090",
       "name": "值得你信赖",
       "adapter": "16688",
@@ -715,16 +705,6 @@
       "enabled": true,
       "url": "https://www.16688.store/shop/S495343",
       "token": "S495343"
-    },
-    {
-      "id": "16688-s402946",
-      "name": "凌小创ai",
-      "adapter": "16688",
-      "enabled": false,
-      "url": "https://www.16688.store/shop/S402946",
-      "token": "S402946",
-      "disabledAt": "2026-11-24T15:30:47.569Z",
-      "disabledReason": "店铺不存在或已关闭"
     }
   ]
 }
