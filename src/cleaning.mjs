@@ -64,9 +64,9 @@ function includesNormalizedTerm(normalizedHaystack, term) {
   if (normalizedTerm === "g rok" || normalizedTerm === "g r o k") {
     return /(^|[^a-z0-9])g\s+r\s*[o0]\s*k(?=$|[^a-z0-9]|\d)/.test(normalizedHaystack);
   }
-  // muse 限制边界，避免 museum / amused 等误伤
+  // muse 限制右侧边界不能直接接英文字母，避免 museum / amused 等误伤，但允许 Muse0-30亿 等数字后缀
   if (normalizedTerm === "muse") {
-    return /(^|[^a-z0-9])muse(?=[^a-z0-9]|$)/.test(normalizedHaystack);
+    return /(^|[^a-z0-9])muse(?=[^a-z]|$)/.test(normalizedHaystack);
   }
   return normalizedHaystack.includes(normalizedTerm);
 }
@@ -147,8 +147,8 @@ function stripPlusUpgradeContext(text) {
     .replace(/(?:非|不是|并非)\s*[-_]?\s*(?:plus|puls)/gi, "")
     .replace(/(?:不含|没有|无)\s*[-_]?\s*(?:plus|puls)/gi, "")
     .replace(/[=＝]\s*[0-9一二三四五六七八九十两]+\s*小时\s*(?:plus|puls)/gi, "")
-    .replace(/(?:plus|puls|pro|free)\s*(?:[/／]\s*(?:plus|puls|pro|free|codex|gpt))*\s*接\s*[-_]?\s*[码马]/gi, " ")
-    .replace(/(?:chatg|chatgpt|gpt)\s+(?:plus|puls)\s+codex\s+接\s*[-_]?\s*[码马]/gi, " ");
+    .replace(/(?:plus|puls|pro|free)\s*(?:[/／]\s*(?:plus|puls|pro|free|codex|gpt))*\s*接\s*[-_]?\s*(?:码|马|🐴|🐎)/gi, " ")
+    .replace(/(?:chatg|chatgpt|gpt)\s+(?:plus|puls)\s+codex\s+接\s*[-_]?\s*(?:码|马|🐴|🐎)/gi, " ");
 }
 
 function stripTeamWarningContext(text) {
@@ -190,24 +190,24 @@ function matchNonPlusNegation(text) {
 }
 
 function hasSmsNegation(text) {
-  return /不支持.{0,8}接\s*[-_]?\s*[码马]|不能.{0,8}接\s*[-_]?\s*[码马]|无法.{0,8}接\s*[-_]?\s*[码马]|禁止.{0,8}接\s*[-_]?\s*[码马]|如需.{0,8}接\s*[-_]?\s*[码马]|(?:需要|需)\s*(?:自行|自己|手机|自己手机)?\s*接\s*[-_]?\s*[码马]|自行接\s*[-_]?\s*[码马]|自己接\s*[-_]?\s*[码马]|接\s*[-_]?\s*[码马]可登|接\s*[-_]?\s*[码马]登录|接\s*[-_]?\s*[码马]以后|不含接\s*[-_]?\s*[码马]|无接\s*[-_]?\s*[码马]|没绑手机|未绑手机|需绑卡|需绑手机|官方充值|直充/.test(text);
+  return /不支持.{0,8}接\s*[-_]?\s*(?:码|马|🐴|🐎)|不能.{0,8}接\s*[-_]?\s*(?:码|马|🐴|🐎)|无法.{0,8}接\s*[-_]?\s*(?:码|马|🐴|🐎)|禁止.{0,8}接\s*[-_]?\s*(?:码|马|🐴|🐎)|如需.{0,8}接\s*[-_]?\s*(?:码|马|🐴|🐎)|(?:需要|需)\s*(?:自行|自己|手机|自己手机)?\s*接\s*[-_]?\s*(?:码|马|🐴|🐎)|自行接\s*[-_]?\s*(?:码|马|🐴|🐎)|自己接\s*[-_]?\s*(?:码|马|🐴|🐎)|接\s*[-_]?\s*(?:码|马|🐴|🐎)可登|接\s*[-_]?\s*(?:码|马|🐴|🐎)登录|接\s*[-_]?\s*(?:码|马|🐴|🐎)以后|不含接\s*[-_]?\s*(?:码|马|🐴|🐎)|无接\s*[-_]?\s*(?:码|马|🐴|🐎)|没绑手机|未绑手机|需绑卡|需绑手机|官方充值|直充/.test(text);
 }
 
 function hasStrongSmsServiceSignal(text) {
   return (
-    /(?:短效|长效|单次|\d+次|一次性)?接\s*[-_]?\s*[码马]专用/.test(text)
-    || /短效接\s*[-_]?\s*[码马]|长效接\s*[-_]?\s*[码马]|短效\s*[-_]?\s*[码马]|长效\s*[-_]?\s*[码马]|单次接\s*[-_]?\s*[码马]|单次\s*[-_]?\s*[码马]|\d+次接\s*[-_]?\s*[码马]|\d+次\s*[-_]?\s*[码马]|一次性接\s*[-_]?\s*[码马]|一次性\s*[-_]?\s*[码马]/.test(text)
-    || /接\s*[-_]?\s*[码马]成功率|质保接\s*[-_]?\s*[码马]成功|质保不来\s*[-_]?\s*[码马]|不出\s*[-_]?\s*[码马]支持换号|包接到|质保首\s*[-_]?\s*[码马]|质保首接|保首接\s*[-_]?\s*[码马]/.test(text)
+    /(?:短效|长效|单次|\d+次|一次性)?接\s*[-_]?\s*(?:码|马|🐴|🐎)专用/.test(text)
+    || /短效接\s*[-_]?\s*(?:码|马|🐴|🐎)|长效接\s*[-_]?\s*(?:码|马|🐴|🐎)|短效\s*[-_]?\s*(?:码|马|🐴|🐎)|长效\s*[-_]?\s*(?:码|马|🐴|🐎)|单次接\s*[-_]?\s*(?:码|马|🐴|🐎)|单次\s*[-_]?\s*(?:码|马|🐴|🐎)|\d+次接\s*[-_]?\s*(?:码|马|🐴|🐎)|\d+次\s*[-_]?\s*(?:码|马|🐴|🐎)|一次性接\s*[-_]?\s*(?:码|马|🐴|🐎)|一次性\s*[-_]?\s*(?:码|马|🐴|🐎)/.test(text)
+    || /接\s*[-_]?\s*(?:码|马|🐴|🐎)成功率|质保接\s*[-_]?\s*(?:码|马|🐴|🐎)成功|质保不来\s*[-_]?\s*(?:码|马|🐴|🐎)|不出\s*[-_]?\s*(?:码|马|🐴|🐎)支持换号|包接到|质保首\s*[-_]?\s*(?:码|马|🐴|🐎)|质保首接|保首接\s*[-_]?\s*(?:码|马|🐴|🐎)/.test(text)
     || /(?:可|支持|自助|自动)换号|\d+次自助换号|换号\d+次|换号码|无限换号/.test(text)
-    || /(?:全)?自动(?:发卡)?(?:取[码马]|接\s*[-_]?\s*[码马])|自助(?:取[码马]|接\s*[-_]?\s*[码马])|无限取[码马]|接\s*[-_]?\s*[码马]服务/.test(text)
-    || /(?:plus|puls|pro|free|gpt|chatg|codex|g)[\s/／]*(?:plus|puls|pro|free|gpt|chatg|codex|g)*[\s/／]*接\s*[-_]?\s*[码马]/.test(text)
-    || /接手机验证[码马]|手机验证[码马]|短信接\s*[-_]?\s*[码马]|短信验证[码马]?|接\s*[-_]?\s*[码马]验证|手机接\s*[-_]?\s*[码马]/.test(text)
+    || /(?:全)?自动(?:发卡)?(?:取(?:码|马|🐴|🐎)|接\s*[-_]?\s*(?:码|马|🐴|🐎)|接?短信)|自助(?:取(?:码|马|🐴|🐎)|接\s*[-_]?\s*(?:码|马|🐴|🐎))|无限取(?:码|马|🐴|🐎)|接\s*[-_]?\s*(?:码|马|🐴|🐎)服务/.test(text)
+    || /(?:plus|puls|pro|free|gpt|chatg|codex|g)[\s/／]*(?:plus|puls|pro|free|gpt|chatg|codex|g)*[\s/／]*接\s*[-_]?\s*(?:码|马|🐴|🐎|🔥)/.test(text)
+    || /接手机验证(?:码|马|🐴|🐎)|手机验证(?:码|马|🐴|🐎)|短信接\s*[-_]?\s*(?:码|马|🐴|🐎)|短信验证(?:码|马)?|接\s*[-_]?\s*(?:码|马|🐴|🐎)验证|手机接\s*[-_]?\s*(?:码|马|🐴|🐎)/.test(text)
     || /(?:实卡|实体卡|虚拟卡|美卡).{0,10}(?:多次|单次|\d+次)?验证|可多次验证|多次验证/.test(text)
-    || /(?:实卡|实体卡).{0,12}接\s*[-_]?\s*[码马]/.test(text)
+    || /(?:实卡|实体卡).{0,12}接\s*[-_]?\s*(?:码|马|🐴|🐎)/.test(text)
     || /(?:自动化|自动)?codex绑定|绑定codex/.test(text)
-    || /【(?:单次|短效|长效)?接\s*[-_]?\s*[码马]】|t-mobile/.test(text)
-    || /(?:美国|美区|us|实体|虚拟)?实卡.{0,20}(?:可绑|[一二两三四\d]绑|绑号|有效期|可注册)/i.test(text)
-    || /(?:可绑\s*\d+(?:-\d+)?个?号|[一二两三四\d]绑)/.test(text)
+    || /【(?:单次|短效|长效)?接\s*[-_]?\s*(?:码|马|🐴|🐎)】|t-mobile/.test(text)
+    || /(?:美国|美区|us|实体|虚拟)?实卡.{0,20}(?:可(?:以)?绑|[一二两三四\d]绑|绑号|有效期|可注册)/i.test(text)
+    || /(?:可(?:以)?绑\s*\d+(?:-\d+)?个?号?|[一二两三四\d]绑)/.test(text)
     || /接不到退款|秒接/.test(text)
   );
 }
@@ -235,7 +235,7 @@ export function isTutorialProduct(title) {
     .replace(/(?:看|看下|请看|阅读|参考|搞不懂|不懂)\s*(?:视频|图文|详细|使用|登录|新手)?\s*教程/gi, " ");
 
   // 3. 常见独立教程特征词
-  if (/(?:反代|反向代理|订阅|开通|注册|登录|使用|充值|接\s*[-_]?\s*[码马]|导入|sub2api|sub2|视频|图文|新手|小白|保姆级)\s*教程/i.test(stripped)) {
+  if (/(?:反代|反向代理|订阅|开通|注册|登录|使用|充值|接\s*[-_]?\s*(?:码|马|🐴|🐎)|导入|sub2api|sub2|视频|图文|新手|小白|保姆级)\s*教程/i.test(stripped)) {
     return true;
   }
 
@@ -255,24 +255,36 @@ export function isCreditQuotaProduct(title) {
   if (!text) return false;
   if (/(?:非|not|no)\s*[-_]?\s*api/.test(text)) return true;
   if (/(?:^|[^a-z0-9$刀美])\d+\s*(?:额度|信用点数?)/.test(text)) return true;
-  if (/信用点数\s*(?:代充|充值|直充|官方充值)?/.test(text)) return true;
+  if (/(?:^|[^a-z0-9])\d+\s*点(?:数|官方|正规|codex|gpt|额度|充值|代充|直充)/.test(text)) return true;
+  if (/(?:codex|chatgpt|gpt|openai)\s*(?:官方|正规)?\s*点数/.test(text)) return true;
+  if (/点数\s*(?:充值|代充|直充|卡密|额度|补充包)/.test(text)) return true;
+  if (/信用点数?\s*(?:代充|充值|直充|官方充值)?/.test(text)) return true;
+  if (/credits?\s*(?:充值|代充|直充|补充包|包|额度)/.test(text)) return true;
   if (/(?:官方充值|直充|充值).{0,8}(?:codex|gpt)?.{0,8}额度|额度.{0,8}(?:官方充值|直充|充值)/.test(text)) return true;
   return false;
+}
+
+function isNonCodexPlatformSmsTitle(titleOnly) {
+  const hasOtherPlatform = /(?:^|[^a-z0-9])(claude|anthropic|google|gmail|youtube|telegram|twitter|tiktok|apple|whatsapp|discord|facebook|instagram)(?=$|[^a-z0-9])|谷歌|油管|电报|苹果/.test(titleOnly);
+  if (!hasOtherPlatform) return false;
+  const hasCodexTitleAnchor = /(?:^|[^a-z0-9])(codex|chatgpt|gpt|openai)(?=$|[^a-z0-9])|(?:^|[^a-z0-9])g\s*(?:plus|puls|pro|free)(?=$|[^a-z0-9])|g\s*接\s*[-_]?\s*(?:码|马|🐴|🐎|🔥)/.test(titleOnly);
+  return !hasCodexTitleAnchor;
 }
 
 function isFinishedAccountSmsMention(text) {
   // Plus/Free 成品号会写“美区长效接码/已使用...接码”，这是账号卖点而不是接码服务本身。
   return (
-    /已使用.{0,12}(?:长效|短效|单次)?接\s*[-_]?\s*[码马]/.test(text)
-    || /(?:成品|直卡|现货|账号注册|谷歌账号|google\s*账号|rt\s*文件|首登|free号|plus号|pro号|账号|帐号|有\s*rt).{0,24}(?:长效|短效|单次)?接\s*[-_]?\s*[码马]/.test(text)
-    || /(?:长效|短效|单次)?接\s*[-_]?\s*[码马].{0,24}(?:成品|直卡|现货|账号注册|谷歌账号|google\s*账号|rt\s*文件|首登|free号|plus号|pro号|账号|帐号|有\s*rt)/.test(text)
-  ) && !/(?:质保不来\s*[-_]?\s*[码马]|注册通用|接\s*[-_]?\s*[码马]专用|单次接\s*[-_]?\s*[码马]|短效\s*[-_]?\s*[码马]|包接到|质保接\s*[-_]?\s*[码马]成功|接\s*[-_]?\s*[码马]成功率|接不到退款|秒接|接\s*[-_]?\s*[码马]验证|换号码|无限换号|同一账[号户])/i.test(text);
+    /已使用.{0,12}(?:长效|短效|单次)?接\s*[-_]?\s*(?:码|马|🐴|🐎)/.test(text)
+    || /(?:成品|直卡|现货|账号注册|谷歌账号|google\s*账号|rt\s*文件|首登|free号|plus号|pro号|账号|帐号|有\s*rt).{0,24}(?:长效|短效|单次)?接\s*[-_]?\s*(?:码|马|🐴|🐎)/.test(text)
+    || /(?:长效|短效|单次)?接\s*[-_]?\s*(?:码|马|🐴|🐎).{0,24}(?:成品|直卡|现货|账号注册|谷歌账号|google\s*账号|rt\s*文件|首登|free号|plus号|pro号|账号|帐号|有\s*rt)/.test(text)
+  ) && !/(?:质保不来\s*[-_]?\s*(?:码|马|🐴|🐎)|注册通用|接\s*[-_]?\s*(?:码|马|🐴|🐎)专用|单次接\s*[-_]?\s*(?:码|马|🐴|🐎)|短效\s*[-_]?\s*(?:码|马|🐴|🐎)|包接到|质保接\s*[-_]?\s*(?:码|马|🐴|🐎)成功|接\s*[-_]?\s*(?:码|马|🐴|🐎)成功率|接不到退款|秒接|接\s*[-_]?\s*(?:码|马|🐴|🐎)验证|换号码|无限换号|同一账[号户]|可(?:以)?绑\s*\d+(?:-\d+)?个?号?|[一二两三四\d]绑)/i.test(text);
 }
 
 function isSmsServiceProduct(titleOnly, smsMatches, accountStateMatches) {
   return (
     smsMatches.length > 0
     && accountStateMatches.length === 0
+    && !isNonCodexPlatformSmsTitle(titleOnly)
     && !hasSmsNegation(titleOnly)
     && hasStrongSmsServiceSignal(titleOnly)
     && !isFinishedAccountSmsMention(titleOnly)
@@ -736,6 +748,15 @@ function classifyGeminiProduct(titleText, descriptionText, rules) {
     return buildResult("other", "unknown", 0, [], ["命中第三方模型聚合商品排除规则"]);
   }
 
+  // 排除 Google/Gemini 接码与短信验证类服务，防止有效期天数被误判为 Gemini 订阅时长
+  const hasGeminiSmsService = (
+    /(?:短效|长效|单次|\d+次|一次)?接\s*[-_]?\s*(?:码|马|吗|🐴|🐎)|短信接\s*[-_]?\s*(?:码|马|吗|🐴|🐎)|短信验证|手机验证|号码租用|获取验证码|收码/i.test(titleOnly)
+    && !/(?:已|未|没|免|无需)接\s*[-_]?\s*(?:码|马|🐴|🐎)/.test(titleOnly)
+  );
+  if (hasGeminiSmsService) {
+    return buildResult("other", "unknown", 0, [], ["命中Gemini接码服务排除规则"]);
+  }
+
   const cleanedTitleForNoise = stripGeminiWarrantyNoiseText(stripNoiseDurationText(titleOnly, rules.geminiNoiseDurationTerms || []));
   const cleanedCombinedForNoise = stripGeminiWarrantyNoiseText(stripNoiseDurationText(combined, rules.geminiNoiseDurationTerms || []));
 
@@ -795,8 +816,8 @@ export function isPureGmailProduct(titleText, descriptionText = "") {
   );
   if (!hasGmailIdentity) return false;
 
-  // 2. 接码排除
-  if (/(?:短效|长效|单次|\d+次)?接\s*[-_]?\s*[码马]|短信接\s*[-_]?\s*[码马]|短信验证[码马]|手机验证[码马]|换号|无限换号|秒接/i.test(lower)) {
+  // 2. 接码 / OTP 号码租用排除
+  if (/(?:短效|长效|单次|\d+次|一次)?接\s*[-_]?\s*(?:码|马|吗|🐴|🐎)|一次(?:码|马)|短信接\s*[-_]?\s*(?:码|马|吗|🐴|🐎)|短信验证(?:码|马)?|手机验证(?:码|马)?|号码租用|获取验证码|扫码短信|otp\s*号码|换号|无限换号|秒接|收码/i.test(lower)) {
     return false;
   }
 
@@ -814,13 +835,14 @@ export function isPureGmailProduct(titleText, descriptionText = "") {
   // 5. 剥离用于说明邮箱用途的修饰词
   const stripped = lower
     .replace(/(?:用于|只用于|专门|专为|支持)?\s*注册\s*(?:g|gpt|chatgpt|openai|plus|puls)\s*(?:专用)?/gi, " ")
+    .replace(/(?:可做|可用于|适合做)\s*(?:注册\s*)?(?:codex|claude|gpt|chatgpt|openai)(?:\s*[/／、与和及]\s*(?:codex|claude|gpt|chatgpt|openai))*/gi, " ")
     .replace(/(?:只关注|仅关注)?可不可以注册\s*(?:g|gpt|chatgpt)/gi, " ")
     .replace(/(?:可|自行|自己|如需|支持)?\s*(?:升级|开通|开|充值)\s*(?:plus|puls)/gi, " ")
     .replace(/(?:不含|非|不是|并非|无需|没有|无)\s*[-_]?\s*(?:plus|puls)/gi, " ");
 
-  // 6. 检查剩余文本中是否包含真正的 Codex 交付物
+  // 6. 检查剩余文本中是否包含真正的 Codex / Claude 等第三方账号交付物
   const hasCodexCore = (
-    /(?:^|[^a-z0-9])(?:codex|chatgpt|openai)(?=$|[^a-z0-9])/i.test(stripped) ||
+    /(?:^|[^a-z0-9])(?:codex|chatgpt|openai|claude)(?=$|[^a-z0-9])/i.test(stripped) ||
     /(?:^|[^a-z0-9])g\s*(?:free|plus|pro)(?=$|[^a-z0-9])/i.test(stripped) ||
     /(?:^|[^a-z0-9])(?:plus|puls)(?=$|[^a-z0-9])/i.test(stripped) ||
     /(?:^|[^a-z0-9])(?:free|普号|普通号|普通账号|普通帐号)(?=$|[^a-z0-9])/i.test(stripped) ||
@@ -920,6 +942,16 @@ function classifyCodexProduct(titleText, descriptionText, rules, precomputed = n
   const titleAccountStateMatches = matchedTerms(titleOnly, rules.accountStateTerms || []);
   const smsMatches = matchedTerms(titleOnly, rules.smsServiceTerms || []);
 
+  if (
+    smsMatches.length > 0
+    && titleAccountStateMatches.length === 0
+    && !hasSmsNegation(titleOnly)
+    && !isFinishedAccountSmsMention(titleOnly)
+    && isNonCodexPlatformSmsTitle(titleOnly)
+  ) {
+    return buildResult("other", "unknown", 0, [], ["命中非Codex平台接码排除规则"]);
+  }
+
   if (isSmsServiceProduct(titleOnly, smsMatches, titleAccountStateMatches)) {
     return buildResult(
       "sms",
@@ -955,7 +987,7 @@ function classifyCodexProduct(titleText, descriptionText, rules, precomputed = n
     return buildResult("codex", titleSubtype, 0.9, [titleSubtype], reasons);
   }
 
-  if (smsMatches.length > 0 && titleAccountStateMatches.length === 0 && !hasSmsNegation(titleOnly) && !isFinishedAccountSmsMention(titleOnly)) {
+  if (smsMatches.length > 0 && titleAccountStateMatches.length === 0 && !isNonCodexPlatformSmsTitle(titleOnly) && !hasSmsNegation(titleOnly) && !isFinishedAccountSmsMention(titleOnly)) {
     return buildResult(
       "sms",
       rules.smsSubtype || "codex_sms",
@@ -999,7 +1031,14 @@ export function matchManualOverride(title, rules = {}, context = {}, precomputed
   const url = context?.url ? String(context.url).trim() : "";
   const id = context?.id ? String(context.id).trim() : "";
 
-  for (const [category, subtypes] of Object.entries(manualOverrides)) {
+  // 手工排除黑名单 (other) 始终优先于各类白名单，避免同商品冲突时排除失效
+  const orderedCategories = [
+    ...(manualOverrides.other ? ["other"] : []),
+    ...Object.keys(manualOverrides).filter((key) => key !== "other"),
+  ];
+
+  for (const category of orderedCategories) {
+    const subtypes = manualOverrides[category];
     if (!subtypes || typeof subtypes !== "object") continue;
     for (const [subtype, entries] of Object.entries(subtypes)) {
       if (!Array.isArray(entries)) continue;

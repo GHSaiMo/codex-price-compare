@@ -1776,5 +1776,116 @@ const antiproCdkPlus = classifyProduct(
 assert.equal(antiproCdkPlus.category, "codex");
 assert.equal(antiproCdkPlus.subtype, "plus");
 
+// 11. 2026-11-30 未分类清洗与过滤逻辑复核回归测试
+// 11.1 Emoji 马 (🐴/🐎)、自动短信验证/接短信/取码、codex接🔥、长效实卡“可以绑” -> sms/codex_sms
+for (const [title, desc] of [
+  ["Codex自动短信验证|美实卡|尊享急速|最快10秒|可导出所有格式|支持api对接| 推荐指数：⭐⭐⭐⭐⭐", "自动执行短信验证"],
+  ["Codex自动接短信|尊享急速|最快10秒|可导出所有格式|支持api对接| 推荐指数：⭐⭐⭐⭐⭐", "自动执行短信验证"],
+  ["Codex自动接短信验证10次|尊享急速|最快10秒|可导出所有格式|支持api对接| 推荐指数：⭐⭐⭐⭐⭐", "自动执行短信验证"],
+  ["Codex自动接🐎|美实卡|尊享急速|最快10秒|可导出所有格式|推荐指数：⭐⭐⭐⭐⭐", "自动执行短信验证"],
+  ["codex 接🐎美+1（可二次验证需新卡密）", "只能绑定codex"],
+  ["Codex自动取码|尊享急速|最快10秒|可导出所有格式|支持自动/手动双模式| 推荐指数：⭐⭐⭐⭐⭐", "Codex 账号自动取码绑定手机号"],
+  ["Codex自动取码10次|尊享急速|最快10秒|可导出所有格式|支持自动/手动双模式| 推荐指数：⭐⭐⭐⭐⭐", "Codex 账号自动取码绑定手机号"],
+  ["【高成功率｜极力推荐】codex接🔥 VIP 加速实卡 100%接 成功率高～", "codex接🔥 VIP 加速实卡单次"],
+  ["Codex 自动接🐴服务｜卡密自助提交｜codex  自动接🐴 自助接🐴 | 10次CDK", "发货格式：CDK"],
+  ["【高级美国长期货】实卡codex 接马25-30天美国【可以绑2-3个codex账号】", "登录codex软件接验证码"],
+]) {
+  const res = classifyProduct(title, desc, rules);
+  assert.equal(res.category, "sms", `Expected sms for ${title}`);
+  assert.equal(res.subtype, "codex_sms", `Expected codex_sms for ${title}`);
+}
+
+// 11.2 保护带 🐴/🐎/已接短信/附送邮箱接马 的现有账号不被误判为 sms 或排除
+assert.equal(
+  classifyProduct("🚀源头直出🚀Plus 精品号【纯手搓】个人适用IC邮箱 未接🐴 当日新产 账密2FA格式。质保一小时", "登录codex需自行接马", rules).subtype,
+  "plus",
+);
+assert.equal(
+  classifyProduct("G!P!T-Plus独享成品号，质保一小时内首登，支持登录网页，登录codex-需接🐴", "", rules).subtype,
+  "plus",
+);
+assert.equal(
+  classifyProduct("Plus独享账号|·新注册的upi|·未接马·|codex需要接🐎", "", rules).subtype,
+  "plus",
+);
+assert.equal(
+  classifyProduct("codex free号 已接马已接短信含RT 带账密2fa成品号", "", rules).subtype,
+  "free",
+);
+assert.equal(
+  classifyProduct("G Free| 双接马+RT| 附送邮箱接马 | 可用codex", "", rules).subtype,
+  "free",
+);
+
+// 11.3 纯 Gmail 用途含“可做 Codex/Claude” -> gemini/gmail
+const gmailForCodex = classifyProduct(
+  "AI专用个人谷歌『Gmail邮箱，可做 Codex/Claude，账密辅助邮箱』『全新白号，功能全部正常，需要干净环境登录』",
+  "美国纯手工个人谷歌 Gmail 账号",
+  rules,
+);
+assert.equal(gmailForCodex.category, "gemini");
+assert.equal(gmailForCodex.subtype, "gmail");
+
+// 11.4 个例手工白名单 -> codex/plus
+assert.equal(
+  classifyProduct("IC邮箱  未接马 账密2FA格式，质保一小时。", "登录codex需自行接🐴", rules, {
+    url: "https://wzyp.cn/item/czn2y0",
+  }).subtype,
+  "plus",
+);
+assert.equal(
+  classifyProduct("AI 1M Aple Pay", "保修范围排除 Codex、绕过Codex的工具", rules, {
+    url: "https://www.16688.com.cn/goods/G38024394",
+  }).subtype,
+  "plus",
+);
+
+// 11.5 点数类一律过滤 + 手工黑名单优先于白名单
+for (const [title, desc, ctx] of [
+  ["Codex 点数 菲区", "Codex 点数，菲区账号充值。每 250 点 ¥70", { url: "https://kelaode.vip/products/codexph" }],
+  ["ChatGPT的Codex 点数充值（下单后卡密自助充值）", "ChatGPT Codex 的额度（点数）充值，不是 GPT 会员，不是 API", { url: "https://zzaibox.cn/item/510" }],
+  ["ChatGPT的Codex 点数充值（下单后卡密自助充值）", "ChatGPT Codex 的额度（点数）充值", { url: "https://aibuji.com/item/510" }],
+]) {
+  assert.equal(isCreditQuotaProduct(title), true, `isCreditQuotaProduct should match ${title}`);
+  assert.equal(classifyProduct(title, desc, rules, ctx).category, "other", `Expected other for ${title}`);
+}
+{
+  const conflictRules = {
+    ...rules,
+    manualOverrides: {
+      codex: { api: ["冲突测试商品"] },
+      other: { unknown: ["冲突测试商品"] },
+    },
+  };
+  assert.equal(classifyProduct("冲突测试商品", "", conflictRules).category, "other");
+}
+
+// 11.6 过滤逻辑复核：邀请奖励、配置软件、安装/定制服务、100分钟速刷、Muse0、非Codex接码、Claude KYC号、Dreamina即梦
+for (const [title, desc] of [
+  ["Codex 好友邀请奖励｜额度增加｜卡密自助邀请 | 邀请地址invite.550717.xyz", "Codex 好友邀请额度活动已结束"],
+  ["Claude·防封·环境配置软件", "直接复制检测结果，发给 Codex、Cha🐔PT 等 AI"],
+  ["codex安装费用", "官方一条龙安装价格200米"],
+  ["Codex 一站式定制服务｜安装部署·网络·Plus 会员", "一站式安装部署服务"],
+  ["G codex 10x 速刷（100分钟）", "人工交付"],
+  ["（耐活稳定）谷歌邮箱Muse0-30亿随机额度成品账号质保1个小时，下单前看详情，必须换绑邮箱！！！", "Muse成品号"],
+  ["🔥单次Claude验证码 Claude收码 Anthropic Claude验证码 短信接马 热销【智选系列】", "只支持Claude，codex接不了"],
+  ["Google长效接马【15-30天】【美国ATT运营商实卡】【100%成功率接🐎】", "此产品是 Google接验证码，不是codex接验证码"],
+  ["Gmail 邮箱接马 （三次码|OpenAI业务|看清楚商品说明）", "OpenAI 邮箱接码"],
+  ["🔥 Google/Gmail//Gemini/YouTube 接马 美+1 有效期16-22天谷歌注册 谷歌接马 油管注册 油管接马", "只可用来接 Google、Gmail、YouTube 的验证码"],
+  ["Google、Gmail、Youtube 接吗（一次码|看清楚商品说明）", "一次性接码"],
+  ["谷歌邮箱扫码短信Gmail OTP 号码租用 CDK 链接获取验证码 全程保修", "租用 Gmail OTP 号码"],
+  ["谷歌邮箱claude普号（已过kyc）", "Claude KYC"],
+  ["Claude KYC普号-Gmail 已过认证persona", "Claude 普通账号"],
+  ["Dreamina Basic 海外即梦｜成品账号7天（900-1200积分）质保1天-替代gro可用", "Dreamina 成品账号"],
+]) {
+  assert.equal(classifyProduct(title, desc, rules).category, "other", `Expected other for ${title}`);
+}
+// 保留支持 Codex 的全平台接码卡
+assert.equal(
+  classifyProduct("接马手机卡 用到倒闭 可接codex google claude 各种", "", rules).category,
+  "sms",
+);
+
+
 
 
