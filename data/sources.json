@@ -467,6 +467,13 @@
       "url": "https://buy.aishopstore.com/"
     },
     {
+      "id": "acg-angryfish",
+      "name": "鱼牌AI军火库",
+      "adapter": "acg",
+      "enabled": true,
+      "url": "https://angryfish.tech/"
+    },
+    {
       "id": "acg-zzaibox",
       "name": "赵赵AI小店",
       "adapter": "acg",
