@@ -467,6 +467,13 @@
       "url": "https://buy.aishopstore.com/"
     },
     {
+      "id": "acg-mianbaoshuai",
+      "name": "面包树AI小店",
+      "adapter": "acg",
+      "enabled": true,
+      "url": "https://ai.mianbaoshuai.com/"
+    },
+    {
       "id": "acg-angryfish",
       "name": "鱼牌AI军火库",
       "adapter": "acg",
