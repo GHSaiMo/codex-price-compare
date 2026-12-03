@@ -41,7 +41,6 @@ const SHARE_QR_INSET = 12;
 const SHARE_TIP_GAP = 28;
 const SHARE_BOTTOM_PAD = 36;
 const defaultSort = "price-asc";
-const MODE_STORAGE_KEY = "brandMode";
 let lastRefreshLabel = "尚未刷新";
 const modeConfigs = {
   gemini: {
@@ -333,9 +332,6 @@ function syncModeChrome() {
   if (currentMode !== "gemini") {
     setGeminiTipOpen(false);
   }
-  try {
-    window.localStorage?.setItem(MODE_STORAGE_KEY, currentMode);
-  } catch {}
 }
 
 function syncSortButton() {
@@ -627,9 +623,35 @@ function loadImage(src) {
   });
 }
 
+function resolveSharedBaseDomain(hostname = window.location?.hostname) {
+  const host = String(hostname || "").trim().toLowerCase();
+  const match = host.match(/^(?:gemini|codex|grok|index)\.(.+)$/);
+  return match ? match[1] : null;
+}
+
+function resolveModeFromHost(hostname = window.location?.hostname) {
+  const host = String(hostname || "").trim().toLowerCase();
+  const isIndexDomain = /(?:^|\.)index(?:\.|$)/.test(host);
+  const isCodexDomain = /(?:^|\.)codex(?:\.|$)/.test(host);
+  const isGrokDomain = /(?:^|\.)grok(?:\.|$)/.test(host);
+  const isGeminiDomain = /(?:^|\.)gemini(?:\.|$)/.test(host);
+  if (isCodexDomain) return "codex";
+  if (isGrokDomain) return "grok";
+  if (isGeminiDomain || isIndexDomain) return "gemini";
+  return "gemini";
+}
+
+function modeUrlOrigin(mode) {
+  const baseDomain = resolveSharedBaseDomain();
+  if (!baseDomain || !modeConfigs[mode]) return null;
+  const protocol = window.location?.protocol === "http:" ? "http:" : "https:";
+  const port = window.location?.port ? `:${window.location.port}` : "";
+  return `${protocol}//${mode}.${baseDomain}${port}`;
+}
+
 function readStateFromUrl() {
   const params = new URLSearchParams(window.location.search);
-  const mode = params.get(urlStateKeys.mode);
+  const mode = String(params.get(urlStateKeys.mode) || "").trim().toLowerCase();
   const rawSubtypeParam = String(params.get(urlStateKeys.subtype) || "").trim().toLowerCase();
   let subtype = subtypeValuesFromUrl.get(rawSubtypeParam);
   const stock = params.get(urlStateKeys.stock);
@@ -637,23 +659,14 @@ function readStateFromUrl() {
   const query = params.get(urlStateKeys.query);
   const shop = params.get(urlStateKeys.shop);
 
-  const host = String(window.location?.hostname || "").toLowerCase();
-  const isIndexDomain = /(?:^|\.)index(?:\.|$)/.test(host);
-  const isCodexDomain = /(?:^|\.)codex(?:\.|$)/.test(host);
-  const isGrokDomain = /(?:^|\.)grok(?:\.|$)/.test(host);
-  const isGeminiDomain = /(?:^|\.)gemini(?:\.|$)/.test(host);
-
+  const sharedBaseDomain = resolveSharedBaseDomain();
+  const hostMode = resolveModeFromHost();
   const previousMode = currentMode;
+
   if (mode === "gemini" || mode === "codex" || mode === "grok") {
     currentMode = mode;
-  } else if (isGeminiDomain || isIndexDomain) {
-    currentMode = "gemini";
-  } else if (isCodexDomain) {
-    currentMode = "codex";
-  } else if (isGrokDomain) {
-    currentMode = "grok";
   } else {
-    currentMode = "gemini";
+    currentMode = hostMode;
   }
 
   if (currentMode === "gemini") {
@@ -684,12 +697,25 @@ function readStateFromUrl() {
     currentSort = "price-desc";
   } else if (sort === "asc") {
     currentSort = "price-asc";
+  } else {
+    currentSort = defaultSort;
   }
   if (query) {
     currentQuery = query;
     if (searchInput) searchInput.value = query;
+  } else {
+    currentQuery = "";
+    if (searchInput) searchInput.value = "";
   }
-  if (shop) currentShopId = shop;
+  currentShopId = shop || "";
+
+  // 子域名模式下若访问了带 ?mode= 的旧链接（如走缓存未经过服务端 302），客户端兜底静默跳转到对应子域。
+  if (sharedBaseDomain && params.has(urlStateKeys.mode)) {
+    const targetUrl = createShareUrl(currentMode);
+    if (targetUrl.origin !== window.location.origin && typeof window.location?.replace === "function") {
+      window.location.replace(targetUrl.toString());
+    }
+  }
 }
 
 function writeStateToUrl() {
@@ -702,12 +728,41 @@ function subtypeForUrl(subtype) {
   return subtypeToUrlValue.get(subtype) || subtype;
 }
 
-function createShareUrl() {
-  const url = new URL(window.location.href);
-  url.searchParams.set(urlStateKeys.mode, currentMode);
-  url.searchParams.set(urlStateKeys.subtype, subtypeForUrl(currentSubtype));
-  url.searchParams.set(urlStateKeys.stock, includeOutOfStock.checked ? "all" : "available");
-  url.searchParams.set(urlStateKeys.sort, currentSort === "price-desc" ? "desc" : "asc");
+function createShareUrl(targetMode = currentMode) {
+  const baseHref = window.location?.href || "http://localhost/";
+  const url = new URL(baseHref);
+  const targetOrigin = modeUrlOrigin(targetMode);
+  if (targetOrigin) {
+    const target = new URL(targetOrigin);
+    url.protocol = target.protocol;
+    url.hostname = target.hostname;
+    url.port = target.port;
+  }
+  if (url.pathname === "/index.html") {
+    url.pathname = "/";
+  }
+
+  const config = modeConfigs[targetMode] || currentModeConfig();
+  url.searchParams.delete(urlStateKeys.mode);
+
+  if (currentSubtype && currentSubtype !== config.defaultSubtype) {
+    url.searchParams.set(urlStateKeys.subtype, subtypeForUrl(currentSubtype));
+  } else {
+    url.searchParams.delete(urlStateKeys.subtype);
+  }
+
+  if (includeOutOfStock.checked) {
+    url.searchParams.set(urlStateKeys.stock, "all");
+  } else {
+    url.searchParams.delete(urlStateKeys.stock);
+  }
+
+  if (currentSort === "price-desc") {
+    url.searchParams.set(urlStateKeys.sort, "desc");
+  } else {
+    url.searchParams.delete(urlStateKeys.sort);
+  }
+
   if (currentQuery) url.searchParams.set(urlStateKeys.query, currentQuery);
   else url.searchParams.delete(urlStateKeys.query);
   if (currentShopId) url.searchParams.set(urlStateKeys.shop, currentShopId);
@@ -1117,6 +1172,15 @@ async function loadData() {
 
 function setMode(mode, { animate = true } = {}) {
   if (!modeConfigs[mode] || mode === currentMode) return;
+  const targetOrigin = modeUrlOrigin(mode);
+  if (targetOrigin && window.location?.origin && targetOrigin !== window.location.origin) {
+    if (typeof window.location.assign === "function") {
+      window.location.assign(`${targetOrigin}/`);
+    } else {
+      window.location.href = `${targetOrigin}/`;
+    }
+    return;
+  }
   currentMode = mode;
   // 切换品牌时回到该模式默认标签，例如 Grok 默认 1M。
   currentSubtype = currentModeConfig().defaultSubtype;

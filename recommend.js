@@ -4,6 +4,37 @@
   const STORAGE_KEY_SUBMITTED = "codex_rec_submitted_at";
   const STORAGE_KEY_PROMPTED = "codex_rec_prompted_date";
 
+  function sharedCookieDomain() {
+    const host = String(window.location?.hostname || "").toLowerCase();
+    return host === "jiuge.space" || host.endsWith(".jiuge.space") ? ".jiuge.space" : "";
+  }
+
+  function readSharedState(key) {
+    try {
+      if (sharedCookieDomain()) {
+        const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        const match = String(document.cookie || "").match(new RegExp(`(?:^|;\\s*)${escaped}=([^;]*)`));
+        if (match) return decodeURIComponent(match[1]);
+      }
+    } catch {}
+    try {
+      return localStorage.getItem(key);
+    } catch {
+      return null;
+    }
+  }
+
+  function writeSharedState(key, value) {
+    try {
+      localStorage.setItem(key, value);
+    } catch {}
+    const domain = sharedCookieDomain();
+    if (!domain) return;
+    try {
+      document.cookie = `${key}=${encodeURIComponent(value)}; domain=${domain}; path=/; max-age=31536000; SameSite=Lax`;
+    } catch {}
+  }
+
   function isDebug() {
     try {
       return (
@@ -29,19 +60,19 @@
     }
 
     // 1. Actively clicked 'x': permanent block
-    if (localStorage.getItem(STORAGE_KEY_BLOCKED) === "permanent" && !isDebug()) {
+    if (readSharedState(STORAGE_KEY_BLOCKED) === "permanent" && !isDebug()) {
       return false;
     }
 
     // 2. Submitted successfully: 7 days cooldown
-    const submittedAt = Number(localStorage.getItem(STORAGE_KEY_SUBMITTED) || 0);
+    const submittedAt = Number(readSharedState(STORAGE_KEY_SUBMITTED) || 0);
     if (submittedAt && Date.now() - submittedAt < 7 * 24 * 60 * 60 * 1000 && !isDebug()) {
       return false;
     }
 
     // 3. Naturally ignored: at most once per calendar day
     const todayStr = new Date().toISOString().slice(0, 10);
-    const promptedDate = localStorage.getItem(STORAGE_KEY_PROMPTED);
+    const promptedDate = readSharedState(STORAGE_KEY_PROMPTED);
     if (promptedDate === todayStr && !isDebug()) {
       return false;
     }
@@ -108,7 +139,7 @@
 
     isWidgetShown = true;
     const todayStr = new Date().toISOString().slice(0, 10);
-    localStorage.setItem(STORAGE_KEY_PROMPTED, todayStr);
+    writeSharedState(STORAGE_KEY_PROMPTED, todayStr);
 
     renderWidget();
   }
@@ -146,7 +177,7 @@
 
     blockBtn.addEventListener("click", (e) => {
       e.stopPropagation();
-      localStorage.setItem(STORAGE_KEY_BLOCKED, "permanent");
+      writeSharedState(STORAGE_KEY_BLOCKED, "permanent");
       dismissWidget();
     });
 
@@ -208,7 +239,7 @@
     setTimeout(() => urlInput?.focus(), 80);
 
     closeBtn.addEventListener("click", () => {
-      localStorage.setItem(STORAGE_KEY_BLOCKED, "permanent");
+      writeSharedState(STORAGE_KEY_BLOCKED, "permanent");
       dismissWidget();
     });
 
@@ -249,7 +280,7 @@
         }
 
         // Success: 7 days cool-down
-        localStorage.setItem(STORAGE_KEY_SUBMITTED, String(Date.now()));
+        writeSharedState(STORAGE_KEY_SUBMITTED, String(Date.now()));
 
         container.innerHTML = `
           <div class="recommend-success-card">

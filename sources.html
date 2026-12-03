@@ -5,14 +5,15 @@
     <meta name="color-scheme" content="light dark">
     <script>
       try {
-        const savedTheme = localStorage.getItem("color-theme");
+        const cookieMatch = String(document.cookie || "").match(/(?:^|;\s*)color-theme=(light|dark)(?:;|$)/);
+        const savedTheme = (cookieMatch && cookieMatch[1]) || localStorage.getItem("color-theme");
         if (savedTheme === "light" || savedTheme === "dark") {
           document.querySelector('meta[name="color-scheme"]').content = savedTheme;
         }
       } catch {}
     </script>
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-    <title>店铺列表 - Codex比价</title>
+    <title>店铺列表 - Gemini 比价</title>
     <link rel="icon" href="assets/logo.svg" type="image/svg+xml">
     <link rel="stylesheet" href="styles.css?v=20260902-1">
   </head>
@@ -30,7 +31,7 @@
               <p class="summary" id="sourceLinksSummary">正在读取店铺列表...</p>
             </div>
             <div class="header-actions">
-              <a class="toolbar-link source-back-link" href="index.html">返回</a>
+              <a class="toolbar-link source-back-link" href="/">返回</a>
             </div>
           </div>
         </div>
@@ -43,7 +44,7 @@
       </footer>
     </main>
 
-    <script src="theme.js?v=20260902-1"></script>
+    <script src="theme.js?v=20261203-1"></script>
     <script src="source-sort.js?v=20260902-1"></script>
     <script src="sources.js?v=20260902-1"></script>
   </body>

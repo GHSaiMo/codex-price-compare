@@ -169,7 +169,7 @@ async function sendCompressed(request, response, statusCode, content, contentTyp
       const compressed = await getCompressed(buffer, encoding, cacheKey);
       headers["content-encoding"] = encoding;
       headers["content-length"] = compressed.length;
-      headers["vary"] = "Accept-Encoding";
+      headers["vary"] = extraHeaders.vary ? `${extraHeaders.vary}, Accept-Encoding` : "Accept-Encoding";
       response.writeHead(statusCode, headers);
       if (request?.method === "HEAD") {
         response.end();
@@ -721,6 +721,153 @@ async function handleAdminRecommendationDelete(id, response) {
   }
 }
 
+const BRAND_ORDER = ["gemini", "codex", "grok"];
+const BRAND_HTML_CONFIGS = {
+  gemini: {
+    id: "gemini",
+    label: "Gemini",
+    title: "Gemini 比价",
+    defaultSubtype: "pro",
+    subtypes: [
+      { id: "gmail", label: "Gmail" },
+      { id: "pro", label: "Pro" },
+      { id: "family", label: "拼车" },
+      { id: "ultra_5x", label: "5x" },
+      { id: "ultra_20x", label: "20x" },
+    ],
+  },
+  codex: {
+    id: "codex",
+    label: "Codex",
+    title: "Codex 比价",
+    defaultSubtype: "plus",
+    subtypes: [
+      { id: "free", label: "Free" },
+      { id: "plus", label: "Plus" },
+      { id: "pro_5x", label: "5x" },
+      { id: "pro_20x", label: "20x" },
+      { id: "codex_sms", label: "SMS" },
+    ],
+  },
+  grok: {
+    id: "grok",
+    label: "Grok",
+    title: "Grok 比价",
+    defaultSubtype: "m1",
+    subtypes: [
+      { id: "free", label: "Free" },
+      { id: "m1", label: "1M" },
+      { id: "m3", label: "3M" },
+      { id: "m12", label: "12M" },
+    ],
+  },
+};
+
+function resolveRequestHost(request) {
+  const raw = String(request?.headers?.["x-forwarded-host"] || request?.headers?.host || "");
+  return raw.split(",")[0].trim().toLowerCase().replace(/:\d+$/, "");
+}
+
+function resolveModeForHost(host) {
+  const normalized = String(host || "").toLowerCase();
+  if (/(?:^|\.)codex(?:\.|$)/.test(normalized)) return "codex";
+  if (/(?:^|\.)grok(?:\.|$)/.test(normalized)) return "grok";
+  return "gemini";
+}
+
+function canonicalUrlSubtypeForMode(mode, rawType) {
+  const value = String(rawType || "").trim().toLowerCase();
+  if (!value) return null;
+  if (mode === "gemini") {
+    if (value === "gmail") return "gmail";
+    if (value === "family" || value === "pinche" || value === "拼车") return "family";
+    if (["5x", "ultra_5x", "ultra-5x", "ultra5x", "pro_5x"].includes(value)) return "5x";
+    if (["20x", "ultra_20x", "ultra-20x", "ultra20x", "pro_20x"].includes(value)) return "20x";
+    return null; // pro 及历史 m1/m3/m6/m12/m18/m24/y1/others 统一落回默认 pro（省略参数）
+  }
+  if (mode === "codex") {
+    if (value === "free" || value === "go") return "free";
+    if (["plus", "trial", "plus_trial", "ready", "plus_ready", "topup", "plus_topup"].includes(value)) return null;
+    if (["pro", "5x", "pro_5x"].includes(value)) return "5x";
+    if (["20x", "pro_20x"].includes(value)) return "20x";
+    if (value === "sms" || value === "codex_sms") return "sms";
+    return null;
+  }
+  if (mode === "grok") {
+    if (value === "free") return "free";
+    if (["m3", "3m", "3m+"].includes(value)) return "m3";
+    if (["m12", "12m"].includes(value)) return "m12";
+    return null; // m1 及未知项落回默认 m1（省略参数）
+  }
+  return null;
+}
+
+function resolveLegacyModeRedirectUrl(requestUrl, host, port) {
+  const match = String(host || "").match(/^(?:gemini|codex|grok|index)\.(.+)$/);
+  if (!match) return null;
+  const baseDomain = match[1];
+  const parsedUrl = new URL(requestUrl, `http://127.0.0.1:${port}`);
+  if (parsedUrl.pathname !== "/" && parsedUrl.pathname !== "/index.html") return null;
+  if (!parsedUrl.searchParams.has("mode")) return null;
+
+  const rawMode = String(parsedUrl.searchParams.get("mode") || "").trim().toLowerCase();
+  const targetMode = BRAND_HTML_CONFIGS[rawMode] ? rawMode : resolveModeForHost(host);
+  const nextParams = new URLSearchParams();
+
+  const normalizedType = canonicalUrlSubtypeForMode(targetMode, parsedUrl.searchParams.get("type"));
+  if (normalizedType) nextParams.set("type", normalizedType);
+
+  const stock = String(parsedUrl.searchParams.get("stock") || "").trim().toLowerCase();
+  if (stock === "all") nextParams.set("stock", "all");
+
+  const sort = String(parsedUrl.searchParams.get("sort") || "").trim().toLowerCase();
+  if (sort === "desc") nextParams.set("sort", "desc");
+
+  const query = String(parsedUrl.searchParams.get("q") || "").trim();
+  if (query) nextParams.set("q", query);
+
+  const shop = String(parsedUrl.searchParams.get("shop") || "").trim();
+  if (shop) nextParams.set("shop", shop);
+
+  const search = nextParams.toString();
+  return `https://${targetMode}.${baseDomain}/${search ? `?${search}` : ""}`;
+}
+
+function renderHtmlForHostMode(html, filePath, mode) {
+  const config = BRAND_HTML_CONFIGS[mode] || BRAND_HTML_CONFIGS.gemini;
+  if (filePath.endsWith("sources.html")) {
+    return html.replace(/<title>[^<]*<\/title>/, `<title>店铺列表 - ${config.title}</title>`);
+  }
+  if (!filePath.endsWith("index.html") || config.id === "gemini") {
+    return html;
+  }
+
+  const modeButtonsHtml = BRAND_ORDER.map((id) => {
+    const item = BRAND_HTML_CONFIGS[id];
+    const active = id === config.id;
+    return `                  <button class="mode-button${active ? " is-active" : ""}" type="button" data-mode="${item.id}" aria-pressed="${active}">${item.label}</button>`;
+  }).join("\n");
+
+  const subtypeButtonsHtml = config.subtypes.map((sub) => {
+    const active = sub.id === config.defaultSubtype;
+    return `              <button class="subtype-button${active ? " is-active" : ""}" type="button" data-subtype="${sub.id}" aria-pressed="${active}">${sub.label}</button>`;
+  }).join("\n");
+
+  return html
+    .replace(/<title id="documentTitle">[^<]*<\/title>/, `<title id="documentTitle">${config.title}</title>`)
+    .replace(/data-mode="gemini"/, `data-mode="${config.id}"`)
+    .replace(
+      /(<fieldset class="mode-group" aria-label="品牌模式">)[\s\S]*?(<\/fieldset>)/,
+      `$1\n${modeButtonsHtml}\n                $2`,
+    )
+    .replace(/<p class="eyebrow" id="brandEyebrow" hidden>[^<]*<\/p>/, `<p class="eyebrow" id="brandEyebrow" hidden>${config.label}</p>`)
+    .replace(/<h1 id="pageTitle">[^<]*<\/h1>/, `<h1 id="pageTitle">${config.title}</h1>`)
+    .replace(
+      /(<fieldset class="subtype-group" id="subtypeGroup" aria-label="商品类型">)[\s\S]*?(<\/fieldset>)/,
+      `$1\n${subtypeButtonsHtml}\n            $2`,
+    );
+}
+
 function createStaticServer(defaultFile, port, allowApi = false) {
   return createServer(async (request, response) => {
     if (!request.url) {
@@ -818,6 +965,20 @@ function createStaticServer(defaultFile, port, allowApi = false) {
       return;
     }
 
+    const requestHost = resolveRequestHost(request);
+    if (!allowApi) {
+      const legacyRedirect = resolveLegacyModeRedirectUrl(request.url, requestHost, port);
+      if (legacyRedirect) {
+        response.writeHead(302, {
+          location: legacyRedirect,
+          "cache-control": "no-cache",
+          vary: "Host",
+        });
+        response.end();
+        return;
+      }
+    }
+
     const filePath = await existingFileOrDefault(resolvePath(request.url, defaultFile, port), defaultFile);
     const contentType = contentTypes[extname(filePath)] || "application/octet-stream";
     const isHtml = filePath.endsWith(".html");
@@ -829,7 +990,10 @@ function createStaticServer(defaultFile, port, allowApi = false) {
       return;
     }
 
-    const etag = `W/"${fileStat.size}-${Math.floor(fileStat.mtimeMs)}"`;
+    const hostMode = !allowApi && isHtml ? resolveModeForHost(requestHost) : "";
+    const etag = hostMode
+      ? `W/"${fileStat.size}-${Math.floor(fileStat.mtimeMs)}-${hostMode}"`
+      : `W/"${fileStat.size}-${Math.floor(fileStat.mtimeMs)}"`;
     if (allowApi) {
       if (request.headers["if-none-match"] === etag) {
         response.writeHead(304, {
@@ -868,14 +1032,17 @@ function createStaticServer(defaultFile, port, allowApi = false) {
       response.writeHead(304, {
         etag: etag,
         "cache-control": cacheControl,
+        ...(hostMode ? { vary: "Host" } : {}),
       });
       response.end();
       return;
     }
 
-    const fileContent = typeof Bun !== "undefined"
-      ? Buffer.from(await Bun.file(filePath).arrayBuffer())
-      : await readFile(filePath);
+    const fileContent = hostMode
+      ? renderHtmlForHostMode(await readFile(filePath, "utf8"), filePath, hostMode)
+      : (typeof Bun !== "undefined"
+        ? Buffer.from(await Bun.file(filePath).arrayBuffer())
+        : await readFile(filePath));
     await sendCompressed(
       request,
       response,
@@ -885,6 +1052,7 @@ function createStaticServer(defaultFile, port, allowApi = false) {
       {
         etag: etag,
         "cache-control": cacheControl,
+        ...(hostMode ? { vary: "Host" } : {}),
       },
       `${filePath}:${etag}`
     );

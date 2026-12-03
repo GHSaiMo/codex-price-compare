@@ -5,7 +5,8 @@
     <meta name="color-scheme" content="light dark">
     <script>
       try {
-        const savedTheme = localStorage.getItem("color-theme");
+        const cookieMatch = String(document.cookie || "").match(/(?:^|;\s*)color-theme=(light|dark)(?:;|$)/);
+        const savedTheme = (cookieMatch && cookieMatch[1]) || localStorage.getItem("color-theme");
         if (savedTheme === "light" || savedTheme === "dark") {
           document.querySelector('meta[name="color-scheme"]').content = savedTheme;
         }
@@ -211,10 +212,10 @@
     </div>
     <div class="share-toast" id="shareToast" role="status" aria-live="polite" hidden>正在生成分享图片</div>
 
-    <script src="theme.js?v=20260904-1"></script>
+    <script src="theme.js?v=20261203-1"></script>
     <script src="assets/qrcode-generator.js?v=20260904-1" defer></script>
     <script src="fx.js?v=20261109-1" defer></script>
-    <script src="app.js?v=20261203-1" defer></script>
-    <script src="recommend.js?v=20260908-1" defer></script>
+    <script src="app.js?v=20261203-2" defer></script>
+    <script src="recommend.js?v=20261203-1" defer></script>
   </body>
 </html>

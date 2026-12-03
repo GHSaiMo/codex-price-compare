@@ -2,11 +2,41 @@ const themeToggle = document.querySelector("#themeToggle");
 const colorSchemeMeta = document.querySelector('meta[name="color-scheme"]');
 const systemColorSchemeQuery = window.matchMedia("(prefers-color-scheme: dark)");
 
+function sharedThemeCookieDomain() {
+  const host = String(window.location?.hostname || "").toLowerCase();
+  return host === "jiuge.space" || host.endsWith(".jiuge.space") ? ".jiuge.space" : "";
+}
+
+function readSharedThemeCookie() {
+  try {
+    const match = String(document.cookie || "").match(/(?:^|;\s*)color-theme=(light|dark)(?:;|$)/);
+    return match ? match[1] : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeSharedThemeCookie(theme) {
+  const domain = sharedThemeCookieDomain();
+  if (!domain) return;
+  try {
+    if (theme === "light" || theme === "dark") {
+      document.cookie = `color-theme=${theme}; domain=${domain}; path=/; max-age=31536000; SameSite=Lax`;
+    } else {
+      document.cookie = `color-theme=; domain=${domain}; path=/; max-age=0; SameSite=Lax`;
+    }
+  } catch {
+    // Ignore cookie errors in restricted contexts.
+  }
+}
+
 function systemTheme() {
   return systemColorSchemeQuery.matches ? "dark" : "light";
 }
 
 function storedTheme() {
+  const cookieTheme = sharedThemeCookieDomain() ? readSharedThemeCookie() : null;
+  if (cookieTheme) return cookieTheme;
   try {
     const value = localStorage.getItem("color-theme");
     return value === "light" || value === "dark" ? value : null;
@@ -16,6 +46,7 @@ function storedTheme() {
 }
 
 function saveTheme(theme) {
+  writeSharedThemeCookie(theme);
   try {
     if (theme === "light" || theme === "dark") {
       localStorage.setItem("color-theme", theme);

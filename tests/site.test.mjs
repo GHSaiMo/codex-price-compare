@@ -197,6 +197,7 @@ assert.match(app, /product-group-children/);
       querySelectorAll: () => [],
       createElement: () => createElem(),
       createElementNS: () => createElem(),
+      createDocumentFragment: () => createElem(),
       body: { dataset: {}, classList: { add() {}, remove() {} } },
       addEventListener() {},
     },
@@ -354,6 +355,81 @@ assert.match(app, /product-group-children/);
   sandbox.window.location.search = "?stock=all";
   sandbox.readStateFromUrl();
   assert.equal(getIncludeOutOfStock(), true);
+
+  // 多子域名默认模式、极简无 mode= URL、跨子域切换与旧 ?mode= 兜底跳转测试
+  const assignedUrls = [];
+  const replacedUrls = [];
+  sandbox.window.location = {
+    protocol: "https:",
+    hostname: "gemini.jiuge.space",
+    port: "",
+    origin: "https://gemini.jiuge.space",
+    href: "https://gemini.jiuge.space/",
+    search: "",
+    assign(nextUrl) { assignedUrls.push(nextUrl); },
+    replace(nextUrl) { replacedUrls.push(nextUrl); },
+  };
+  sandbox.readStateFromUrl();
+  assert.equal(getCurrentMode(), "gemini");
+  assert.equal(getCurrentSubtype(), "pro");
+  assert.equal(sandbox.createShareUrl().toString(), "https://gemini.jiuge.space/");
+
+  // 非默认筛选项写入干净参数（无 mode=）
+  vm.runInContext('currentSubtype = "ultra_5x"; includeOutOfStock.checked = true; currentSort = "price-desc";', sandbox);
+  assert.equal(sandbox.createShareUrl().toString(), "https://gemini.jiuge.space/?type=5x&stock=all&sort=desc");
+
+  // 切品牌在 *.jiuge.space 下跳到目标子域名
+  sandbox.setMode("codex");
+  assert.equal(assignedUrls[0], "https://codex.jiuge.space/");
+  sandbox.setMode("grok");
+  assert.equal(assignedUrls[1], "https://grok.jiuge.space/");
+
+  // codex.jiuge.space 默认进 codex/plus，极简 URL 无 mode=
+  sandbox.window.location.hostname = "codex.jiuge.space";
+  sandbox.window.location.origin = "https://codex.jiuge.space";
+  sandbox.window.location.href = "https://codex.jiuge.space/";
+  sandbox.window.location.search = "";
+  sandbox.readStateFromUrl();
+  assert.equal(getCurrentMode(), "codex");
+  assert.equal(getCurrentSubtype(), "plus");
+  assert.equal(sandbox.createShareUrl().toString(), "https://codex.jiuge.space/");
+
+  // grok.jiuge.space 默认进 grok/m1，极简 URL 无 mode=
+  sandbox.window.location.hostname = "grok.jiuge.space";
+  sandbox.window.location.origin = "https://grok.jiuge.space";
+  sandbox.window.location.href = "https://grok.jiuge.space/";
+  sandbox.window.location.search = "";
+  sandbox.readStateFromUrl();
+  assert.equal(getCurrentMode(), "grok");
+  assert.equal(getCurrentSubtype(), "m1");
+  assert.equal(sandbox.createShareUrl().toString(), "https://grok.jiuge.space/");
+
+  // 历史带 ?mode= 链接在子域名下自动静默跳转到目标子域并剥离 mode=
+  sandbox.window.location.hostname = "codex.jiuge.space";
+  sandbox.window.location.origin = "https://codex.jiuge.space";
+  sandbox.window.location.href = "https://codex.jiuge.space/?mode=gemini&type=5x";
+  sandbox.window.location.search = "?mode=gemini&type=5x";
+  sandbox.readStateFromUrl();
+  assert.equal(replacedUrls[0], "https://gemini.jiuge.space/?type=5x");
+
+  // 本地 127.0.0.1 无子域时原地切换不触发整页跳转
+  const assignCountBeforeLocal = assignedUrls.length;
+  sandbox.window.location = {
+    protocol: "http:",
+    hostname: "127.0.0.1",
+    port: "49173",
+    origin: "http://127.0.0.1:49173",
+    href: "http://127.0.0.1:49173/",
+    search: "",
+    assign(nextUrl) { assignedUrls.push(nextUrl); },
+    replace(nextUrl) { replacedUrls.push(nextUrl); },
+  };
+  sandbox.readStateFromUrl();
+  assert.equal(getCurrentMode(), "gemini");
+  sandbox.setMode("codex");
+  assert.equal(assignedUrls.length, assignCountBeforeLocal);
+  assert.equal(getCurrentMode(), "codex");
+  assert.equal(getCurrentSubtype(), "plus");
 }
 assert.match(app, /function triggerFilterAnimation/);
 assert.match(app, /render\(\{ animate: true \}\)/);
@@ -376,6 +452,11 @@ assert.doesNotMatch(app, /themeToggle/);
 assert.match(themeApp, /themeToggle/);
 assert.match(themeApp, /localStorage\.setItem\("color-theme"/);
 assert.match(themeApp, /document\.body\.dataset\.theme/);
+assert.match(themeApp, /\.jiuge\.space/);
+assert.match(recApp, /\.jiuge\.space/);
+assert.match(server, /resolveLegacyModeRedirectUrl/);
+assert.match(server, /renderHtmlForHostMode/);
+assert.match(server, /vary: "Host"/);
 assert.match(packageJson.scripts.start, /^(?:bun|node) server\.mjs$/);
 assert.match(server, /const PORT = 49173;/);
 assert.match(server, /const ADMIN_PORT = 49174;/);
@@ -453,7 +534,7 @@ assert.match(sourcesHtml, /class="header-actions"/);
 assert.match(sourcesHtml, /返回/);
 assert.doesNotMatch(sourcesHtml, /返回商品页/);
 assert.doesNotMatch(sourcesHtml, /返回主页/);
-assert.match(sourcesHtml, /href="index\.html"/);
+assert.match(sourcesHtml, /href="\/"/);
 assert.match(sourcesHtml, /data-sources-url="data\/sources\.json"/);
 assert.match(sourcesHtml, /id="sourceLinks"/);
 assert.match(sourcesHtml, /id="sourceLinks"[\s\S]*<footer class="page-footer content-column">[\s\S]*<p class="disclaimer">本站仅陈列数据源中的店铺链接，方便核对原始商品页面<\/p>[\s\S]*<p class="copyright">&copy; jiuge\.space<\/p>/);
