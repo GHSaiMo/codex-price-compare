@@ -1297,105 +1297,190 @@ for (const [title, desc] of quotaTitles) {
 }
 
 // ==========================================
-// Gemini 分类测试用例
+// Gemini 分类测试用例（方案A：Gmail / Pro / 拼车 / 5x / 20x）
 // ==========================================
 
-// 1. Gemini 24M 测试（包含 18 个月归入 24 个月）
+// 1. Gemini Pro 测试（兼容历史长周期链接与 1M/3M/无显式时长 Pro 成品号及 Antigravity Pro）
 const g18m = classifyProduct("Gemini 18个月链接（无需绑卡，登陆即可领取）", "", rules);
 assert.equal(g18m.category, "gemini");
-assert.equal(g18m.subtype, "m24");
-assert.equal(g18m.durationDays, 730);
-assert.equal(g18m.durationLabel, "24M");
-assert.deepEqual(g18m.tags, ["gemini", "m24"]);
+assert.equal(g18m.subtype, "pro");
+assert.equal(g18m.durationDays, 540);
+assert.equal(g18m.durationLabel, "18M");
+assert.deepEqual(g18m.tags, ["gemini", "pro"]);
 
 const g18mJio = classifyProduct("JIO渠道 Gemini Pro 18个月 激活链接", "", rules);
 assert.equal(g18mJio.category, "gemini");
-assert.equal(g18mJio.subtype, "m24");
+assert.equal(g18mJio.subtype, "pro");
 
 const g18mAntigravity = classifyProduct("包反重力首登|随机|gemini pro 18个月|（ 带JS格式 带RT）主页备用卡网", "", rules);
 assert.equal(g18mAntigravity.category, "gemini");
-assert.equal(g18mAntigravity.subtype, "m24");
+assert.equal(g18mAntigravity.subtype, "pro");
 
 const g18mMix = classifyProduct("美区|gemini pro一年或者18个月混装|老邮箱|（（ 谷歌云没封 ）主页备用卡网", "", rules);
 assert.equal(g18mMix.category, "gemini");
-assert.equal(g18mMix.subtype, "m24");
+assert.equal(g18mMix.subtype, "pro");
 
 const g18m31 = classifyProduct("Gemini 3.1pro 18个月成品号 (22-25年账号)", "", rules);
 assert.equal(g18m31.category, "gemini");
-assert.equal(g18m31.subtype, "m24");
+assert.equal(g18m31.subtype, "pro");
 
 const g24m = classifyProduct("Gemini 24个月激活链接（无需绑卡，登陆即可领取）", "", rules);
 assert.equal(g24m.category, "gemini");
-assert.equal(g24m.subtype, "m24");
+assert.equal(g24m.subtype, "pro");
 assert.equal(g24m.durationDays, 730);
 assert.equal(g24m.durationLabel, "24M");
-assert.deepEqual(g24m.tags, ["gemini", "m24"]);
+assert.deepEqual(g24m.tags, ["gemini", "pro"]);
 
 const g2y = classifyProduct("Gemini Pro 2年订阅成品号【官方订阅｜美区老邮箱号】", "", rules);
 assert.equal(g2y.category, "gemini");
-assert.equal(g2y.subtype, "m24");
+assert.equal(g2y.subtype, "pro");
 
-// 2. Gemini 12M 测试
 const g12m = classifyProduct("Gemini Pro 12个月成品【质保首登丨官方订阅】20-25年高权重老邮箱账号", "", rules);
 assert.equal(g12m.category, "gemini");
-assert.equal(g12m.subtype, "m12");
+assert.equal(g12m.subtype, "pro");
 assert.equal(g12m.durationDays, 365);
 assert.equal(g12m.durationLabel, "12M");
-assert.deepEqual(g12m.tags, ["gemini", "m12"]);
+assert.deepEqual(g12m.tags, ["gemini", "pro"]);
 
 const g12mPixel = classifyProduct("gemini pro pixel 一年认证号，2009–2017老邮箱（质保首登）", "", rules);
 assert.equal(g12mPixel.category, "gemini");
-assert.equal(g12mPixel.subtype, "m12");
+assert.equal(g12mPixel.subtype, "pro");
 
 const g12mGcp = classifyProduct("【包GCP】Gemini Pro 1年订阅成品号【官方订阅｜美区20-24老邮箱号】", "", rules);
 assert.equal(g12mGcp.category, "gemini");
-assert.equal(g12mGcp.subtype, "m12");
+assert.equal(g12mGcp.subtype, "pro");
 
 const g12mRenji = classifyProduct("人机验证号Gemini pro一年 登陆被封号申诉无售后 闲鱼客户 事多得 不要拍不是给你准备得", "", rules);
 assert.equal(g12mRenji.category, "gemini");
-assert.equal(g12mRenji.subtype, "m12");
+assert.equal(g12mRenji.subtype, "pro");
 
-// 3. Gemini 6M 测试
 const g6m = classifyProduct("gemini 6个月激活链接", "", rules);
 assert.equal(g6m.category, "gemini");
-assert.equal(g6m.subtype, "m6");
+assert.equal(g6m.subtype, "pro");
 assert.equal(g6m.durationDays, 180);
 assert.equal(g6m.durationLabel, "6M");
-assert.deepEqual(g6m.tags, ["gemini", "m6"]);
 
 const gHalfYear = classifyProduct("Gemini Pro 半年官方订阅独享账号", "", rules);
 assert.equal(gHalfYear.category, "gemini");
-assert.equal(gHalfYear.subtype, "m6");
+assert.equal(gHalfYear.subtype, "pro");
 
-// 4. Gemini 3M 测试（包含 3M、1M 合并归入 3M）
 const g3m = classifyProduct("gemini 3个月激活链接", "", rules);
 assert.equal(g3m.category, "gemini");
-assert.equal(g3m.subtype, "m3");
+assert.equal(g3m.subtype, "pro");
 assert.equal(g3m.durationDays, 90);
 assert.equal(g3m.durationLabel, "3M");
-assert.deepEqual(g3m.tags, ["gemini", "m3"]);
 
 const g3mLink = classifyProduct("Gemini 三个月优惠链接", "", rules);
 assert.equal(g3mLink.category, "gemini");
-assert.equal(g3mLink.subtype, "m3");
+assert.equal(g3mLink.subtype, "pro");
 
 const g1m = classifyProduct("Gemini Pro 1个月官方订阅独享账号", "", rules);
 assert.equal(g1m.category, "gemini");
-assert.equal(g1m.subtype, "m3");
-assert.equal(g1m.durationDays, 90);
-assert.equal(g1m.durationLabel, "3M");
-assert.deepEqual(g1m.tags, ["gemini", "m3"]);
+assert.equal(g1m.subtype, "pro");
+assert.equal(g1m.durationDays, 30);
+assert.equal(g1m.durationLabel, "1M");
 
-// 5. 无时间分类商品直接丢弃测试（归入 other）
-const gUltra = classifyProduct("Google AI Ultra 20x【质保订阅】支持Antigravity反重力｜家庭组邀请版", "", rules);
-assert.equal(gUltra.category, "other");
+// 老邮箱年份不得误判为订阅时长
+const gOldMailPro = classifyProduct("【自营】Gemini pro 可用最新模型（质保1小时内首登）2020-2026年邮箱", "", rules);
+assert.equal(gOldMailPro.category, "gemini");
+assert.equal(gOldMailPro.subtype, "pro");
+assert.equal(gOldMailPro.durationLabel, null);
 
-const gNoDuration = classifyProduct("Gemini 3.1pro 反重力Antigravity 成品号（已过验证带凭证，可直接登录使用）", "", rules);
-assert.equal(gNoDuration.category, "other");
+// 无显式时长的 Pro 与反重力 Pro 成品号应正常收录入 pro
+const gNoDurationPro = classifyProduct("Gemini 3.1pro 反重力Antigravity 成品号（已过验证带凭证，可直接登录使用）", "", rules);
+assert.equal(gNoDurationPro.category, "gemini");
+assert.equal(gNoDurationPro.subtype, "pro");
 
-// 6. Gemini Free 测试（无时长直接丢弃）
-const gFree = classifyProduct("Gemini 普号体验号（无会员）", "", rules);
-assert.equal(gFree.category, "other");
+const gAntigravityPro = classifyProduct("【反重力AntigravityPRO】老号抗封反重力3个月pro已过码 全模型支持 ！带rt凭证 质保1小时", "", rules);
+assert.equal(gAntigravityPro.category, "gemini");
+assert.equal(gAntigravityPro.subtype, "pro");
+
+// 2. Gemini 家庭组 / 拼车测试（Pro 拼车与 Ultra 家庭组车位归入 family）
+const gUltraFamily = classifyProduct("Google AI Ultra 20x【质保订阅】支持Antigravity反重力｜家庭组邀请版", "", rules);
+assert.equal(gUltraFamily.category, "gemini");
+assert.equal(gUltraFamily.subtype, "family");
+assert.deepEqual(gUltraFamily.tags, ["gemini", "family"]);
+
+const gUltra5xFamily = classifyProduct("Gemini Google AI Ultra 5x 【家庭组车位】【质保订阅30天】", "", rules);
+assert.equal(gUltra5xFamily.category, "gemini");
+assert.equal(gUltra5xFamily.subtype, "family");
+assert.equal(gUltra5xFamily.durationLabel, "1M");
+
+const gProFamily = classifyProduct("【拼车】（月卡）家庭组席位邀请Gemini Pro【限时特价】", "", rules);
+assert.equal(gProFamily.category, "gemini");
+assert.equal(gProFamily.subtype, "family");
+
+const gGoogleUltraFamily = classifyProduct("谷歌ultra20x家庭组一个25000积分", "", rules);
+assert.equal(gGoogleUltraFamily.category, "gemini");
+assert.equal(gGoogleUltraFamily.subtype, "family");
+
+// 3. Gemini Ultra 5x 独享测试（含 Ultar 错拼、仅写质保订阅30天、非家庭组、Antigravity Ultra 5x）
+const gUltra5x = classifyProduct("Gemini ultra 5x ios充值 质保订阅30天", "", rules);
+assert.equal(gUltra5x.category, "gemini");
+assert.equal(gUltra5x.subtype, "ultra_5x");
+assert.equal(gUltra5x.durationLabel, "1M");
+assert.deepEqual(gUltra5x.tags, ["gemini", "ultra_5x"]);
+
+const gUltar5x = classifyProduct("Gemini Ultar 5x （100刀iOS渠道）CDK兑换充值 非家庭组", "", rules);
+assert.equal(gUltar5x.category, "gemini");
+assert.equal(gUltar5x.subtype, "ultra_5x");
+
+const gAgUltra5x = classifyProduct("【已售27000+，开发票快】 antigravity ultra 5x 独享成品号 可用反重力antigravity", "", rules);
+assert.equal(gAgUltra5x.category, "gemini");
+assert.equal(gAgUltra5x.subtype, "ultra_5x");
+
+// 4. Gemini Ultra 20x 独享测试（含无时长独享、独享整组 Admin、车头独享、Gemini20x 半年老邮箱）
+const gUltra20x = classifyProduct("Gemini Ultra 20x 【IOS土区渠道】【独享】【非家庭组】", "", rules);
+assert.equal(gUltra20x.category, "gemini");
+assert.equal(gUltra20x.subtype, "ultra_20x");
+assert.deepEqual(gUltra20x.tags, ["gemini", "ultra_20x"]);
+
+const gUltra20xAdmin = classifyProduct("【独享整组】Google AI Ultra 20x Gemini 1个月独享会员 25000积分 Admin可邀4人 30TB 质保30天", "", rules);
+assert.equal(gUltra20xAdmin.category, "gemini");
+assert.equal(gUltra20xAdmin.subtype, "ultra_20x");
+
+const gUltra20xHead = classifyProduct("家庭组Gemini Ultra 20× 车头独享3个月 质保订阅3个月 家庭组管理员权限", "", rules);
+assert.equal(gUltra20xHead.category, "gemini");
+assert.equal(gUltra20xHead.subtype, "ultra_20x");
+
+const gUltra20xOldMail = classifyProduct("Gemini20x半年左右老邮箱 过了反重力验证 带rt", "", rules);
+assert.equal(gUltra20xOldMail.category, "gemini");
+assert.equal(gUltra20xOldMail.subtype, "ultra_20x");
+assert.equal(gUltra20xOldMail.durationLabel, null);
+
+const gAgUltra20x = classifyProduct("【已售27000+，开发票快】antigravity ultra20x 独享成品号 可用反重力antigravity！！", "", rules);
+assert.equal(gAgUltra20x.category, "gemini");
+assert.equal(gAgUltra20x.subtype, "ultra_20x");
+
+// 5. Gemini 排除规则测试（Plus 200GB 非 Pro、普号体验号、0刀卡、纯学生认证、纯反重力过验证服务、扫码解决、Apple ID）
+for (const title of [
+  "Gemini 普号体验号（无会员）",
+  "Gemini12个月Plus激活链接|需要绑卡|质保24小时订阅|",
+  "GeminiPlus 6个月链接（注意：非Pro，不用绑卡，一键激活 ）",
+  "Gemini Plus 美区正价充值月卡",
+  "0刀卡|适用Gemini其他自测【购买前先查看卡片库存】",
+  "Gemini Pro学生认证一年（仅认证）",
+  "反重力antigravity过验证 24小时自助代过 CDK激活 只能激活谷歌邮箱",
+  "谷歌邮箱Gmail登陆扫码解决｜实测95%成功率",
+  "google gmail 谷歌邮箱手机短效验证码（亲测可用）",
+  "【美区】ID账号 可下APP/独享/质保/gmail后缀高权重",
+]) {
+  assert.equal(classifyProduct(title, "", rules).category, "other", `Expected other for ${title}`);
+}
+
+// 6. 反重力资格白号与纯 Gmail（含“登录扫码直接换新”、“适合冲ultar”、Google个人邮箱）应归入 gemini:gmail
+for (const title of [
+  "Antigravity反重力资格普号 【不保能薅Pro订阅羊毛】反重力白号不带pro带手机号【保1H首登】不带pro",
+  "谷歌反重力白号 free号 已过反重力验证 无需扫码",
+  "Gemini 白号🔥支持反重力Antigravity APP登录成品号｜已过验证直接登录使用",
+  "【纯正美区个人】谷歌Gmail | 恢复（辅助）邮箱 | 登录扫码直接换新 | 独家货源",
+  "老混合 gmail｜随机邮箱｜ 已过反重力验证 已经获取RT 适合冲ultar （已经检测全部有效 11.30.日）",
+  "【美区Google个人邮箱】26年｜账号密码直接登录",
+]) {
+  const res = classifyProduct(title, "安卓注册 不包gcp", rules);
+  assert.equal(res.category, "gemini", `Expected gemini for ${title}`);
+  assert.equal(res.subtype, "gmail", `Expected gmail for ${title}`);
+}
 
 // 7. 干扰项排除测试：普通邮箱应归入 Gemini:gmail，第三方聚合模型归入 other
 assert.equal(
@@ -1505,6 +1590,10 @@ assert.equal(isBlockedPrice(150, "codex", "pro_5x"), false);
 assert.equal(isBlockedPrice(660, "codex", "pro_5x"), false);
 assert.equal(isBlockedPrice(50, "codex", "pro_20x"), true);
 assert.equal(isBlockedPrice(200, "codex", "pro_20x"), false);
+assert.equal(isBlockedPrice(149, "gemini", "ultra_5x"), true);
+assert.equal(isBlockedPrice(360, "gemini", "ultra_5x"), false);
+assert.equal(isBlockedPrice(199, "gemini", "ultra_20x"), true);
+assert.equal(isBlockedPrice(522, "gemini", "ultra_20x"), false);
 assert.equal(isBlockedPrice(2500, "codex", "pro_5x"), true);
 assert.equal(isBlockedPrice(0, "codex", "free"), true);
 assert.equal(isBlockedPrice(-10, "codex", "plus"), true);

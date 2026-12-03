@@ -1,10 +1,10 @@
 {
   "version": 2,
   "categories": [
+    "gemini",
     "codex",
     "sms",
-    "grok",
-    "gemini"
+    "grok"
   ],
   "manualOverrides": {
     "codex": {
@@ -99,10 +99,10 @@
       "gmail": [
         "全新谷歌个人邮箱（适合批量做业务）"
       ],
-      "m3": [],
-      "m6": [],
-      "m12": [],
-      "m24": []
+      "pro": [],
+      "family": [],
+      "ultra_5x": [],
+      "ultra_20x": []
     },
     "other": {
       "unknown": [
@@ -123,10 +123,10 @@
   },
   "geminiSubtypes": [
     "gmail",
-    "m3",
-    "m6",
-    "m12",
-    "m24"
+    "pro",
+    "family",
+    "ultra_5x",
+    "ultra_20x"
   ],
   "codexSubtypes": [
     "free",
@@ -784,8 +784,16 @@
     "google one ai",
     "google ai pro",
     "google ai ultra",
+    "google ultra",
+    "谷歌ultra",
+    "谷歌 ultra",
+    "google pro",
+    "谷歌pro",
+    "谷歌 pro",
     "google advanced",
-    "gemini advanced"
+    "gemini advanced",
+    "antigravity",
+    "反重力"
   ],
   "geminiExclusionTerms": [
     "leonardo",
@@ -793,7 +801,13 @@
     "chatgpt",
     "codex",
     "claude",
-    "grok"
+    "grok",
+    "cursor",
+    "notion",
+    "muse",
+    "deepseek",
+    "perplexity",
+    "kiro"
   ],
   "geminiDurationTerms": {
     "m24": [
@@ -811,7 +825,9 @@
       "24 months",
       "24m",
       "730天",
-      "730 天",
+      "730 天"
+    ],
+    "m18": [
       "18个月",
       "18 个月",
       "十八个月",
@@ -838,6 +854,7 @@
       "12 month",
       "12month",
       "12 months",
+      "12m",
       "365天",
       "365 天"
     ],
@@ -867,11 +884,15 @@
       "three month",
       "3m",
       "90天",
-      "90 天",
+      "90 天"
+    ],
+    "m1": [
       "1个月",
       "1 个月",
       "一个月",
       "月卡",
+      "月席",
+      "月权益",
       "1 month",
       "1month",
       "one month",
@@ -912,6 +933,9 @@
     "google帐户",
     "google 邮箱",
     "google邮箱",
+    "google个人邮箱",
+    "google 个人邮箱",
+    "谷歌个人邮箱",
     "谷歌老号",
     "gmail老号",
     "gmail邮箱",

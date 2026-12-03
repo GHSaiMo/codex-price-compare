@@ -543,7 +543,7 @@ assert.deepEqual(
     id: "ldxp-ak:gemini-18m",
     brand: "gemini",
     category: "gemini",
-    subtype: "m24",
+    subtype: "pro",
   }],
 );
 assert.deepEqual(

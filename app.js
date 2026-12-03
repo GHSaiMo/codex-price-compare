@@ -44,6 +44,19 @@ const defaultSort = "price-asc";
 const MODE_STORAGE_KEY = "brandMode";
 let lastRefreshLabel = "尚未刷新";
 const modeConfigs = {
+  gemini: {
+    id: "gemini",
+    label: "Gemini",
+    title: "Gemini 比价",
+    defaultSubtype: "pro",
+    subtypes: [
+      { id: "gmail", label: "Gmail" },
+      { id: "pro", label: "Pro" },
+      { id: "family", label: "拼车" },
+      { id: "ultra_5x", label: "5x" },
+      { id: "ultra_20x", label: "20x" },
+    ],
+  },
   codex: {
     id: "codex",
     label: "Codex",
@@ -67,19 +80,6 @@ const modeConfigs = {
       { id: "m1", label: "1M" },
       { id: "m3", label: "3M" },
       { id: "m12", label: "12M" },
-    ],
-  },
-  gemini: {
-    id: "gemini",
-    label: "Gemini",
-    title: "Gemini 比价",
-    defaultSubtype: "m24",
-    subtypes: [
-      { id: "gmail", label: "Gmail" },
-      { id: "m3", label: "3M" },
-      { id: "m6", label: "6M" },
-      { id: "m12", label: "12M" },
-      { id: "m24", label: "24M" },
     ],
   },
 };
@@ -124,6 +124,15 @@ const subtypeValuesFromUrl = new Map([
   ["2y", "m24"],
   ["y2", "m24"],
   ["gmail", "gmail"],
+  ["family", "family"],
+  ["pinche", "family"],
+  ["拼车", "family"],
+  ["ultra_5x", "ultra_5x"],
+  ["ultra-5x", "ultra_5x"],
+  ["ultra5x", "ultra_5x"],
+  ["ultra_20x", "ultra_20x"],
+  ["ultra-20x", "ultra_20x"],
+  ["ultra20x", "ultra_20x"],
 ]);
 const subtypeToUrlValue = new Map([
   ["codex_sms", "sms"],
@@ -136,6 +145,10 @@ const subtypeToUrlValue = new Map([
   ["m18", "m24"],
   ["m24", "m24"],
   ["gmail", "gmail"],
+  ["pro", "pro"],
+  ["family", "family"],
+  ["ultra_5x", "5x"],
+  ["ultra_20x", "20x"],
 ]);
 const urlStateKeys = {
   mode: "mode",
@@ -148,8 +161,8 @@ const urlStateKeys = {
 
 let allProducts = [];
 let currentSort = defaultSort;
-let currentMode = "codex";
-let currentSubtype = modeConfigs.codex.defaultSubtype;
+let currentMode = "gemini";
+let currentSubtype = modeConfigs.gemini.defaultSubtype;
 let currentQuery = "";
 let currentShopId = "";
 let shareToastFrame = 0;
@@ -187,7 +200,7 @@ function productBrand(item) {
 }
 
 function currentModeConfig() {
-  return modeConfigs[currentMode] || modeConfigs.codex;
+  return modeConfigs[currentMode] || modeConfigs.gemini;
 }
 
 function currentSubtypeValues() {
@@ -216,8 +229,7 @@ function matchesSearch(item, query = currentQuery, precomputedTokens = null) {
 function canonicalSubtype(item) {
   if (item?.subtype === "go") return "free";
   if (item?.brand === "gemini" || item?.category === "gemini") {
-    if (item?.subtype === "m1") return "m3";
-    if (item?.subtype === "m18") return "m24";
+    if (["m1", "m3", "m6", "m12", "m18", "m24"].includes(item?.subtype)) return "pro";
   }
   return item?.subtype;
 }
@@ -618,7 +630,8 @@ function loadImage(src) {
 function readStateFromUrl() {
   const params = new URLSearchParams(window.location.search);
   const mode = params.get(urlStateKeys.mode);
-  let subtype = subtypeValuesFromUrl.get(params.get(urlStateKeys.subtype));
+  const rawSubtypeParam = String(params.get(urlStateKeys.subtype) || "").trim().toLowerCase();
+  let subtype = subtypeValuesFromUrl.get(rawSubtypeParam);
   const stock = params.get(urlStateKeys.stock);
   const sort = params.get(urlStateKeys.sort);
   const query = params.get(urlStateKeys.query);
@@ -631,20 +644,28 @@ function readStateFromUrl() {
   const isGeminiDomain = /(?:^|\.)gemini(?:\.|$)/.test(host);
 
   const previousMode = currentMode;
-  if (mode === "codex" || mode === "grok" || mode === "gemini") {
+  if (mode === "gemini" || mode === "codex" || mode === "grok") {
     currentMode = mode;
-  } else if (isIndexDomain || isCodexDomain) {
+  } else if (isGeminiDomain || isIndexDomain) {
+    currentMode = "gemini";
+  } else if (isCodexDomain) {
     currentMode = "codex";
   } else if (isGrokDomain) {
     currentMode = "grok";
-  } else if (isGeminiDomain) {
-    currentMode = "gemini";
   } else {
-    currentMode = "codex";
+    currentMode = "gemini";
   }
 
-  if (currentMode === "gemini" && subtype === "m1") {
-    subtype = "m3";
+  if (currentMode === "gemini") {
+    if (rawSubtypeParam === "pro" || ["m1", "m3", "m6", "m12", "m24"].includes(subtype)) {
+      subtype = "pro";
+    } else if (rawSubtypeParam === "5x" || subtype === "pro_5x" || subtype === "ultra_5x") {
+      subtype = "ultra_5x";
+    } else if (rawSubtypeParam === "20x" || subtype === "pro_20x" || subtype === "ultra_20x") {
+      subtype = "ultra_20x";
+    } else if (subtype === "family") {
+      subtype = "family";
+    }
   }
 
   if (subtype && currentSubtypeValues().includes(subtype)) {
@@ -979,7 +1000,7 @@ function render({ animate = false } = {}) {
   if (animate) triggerFilterAnimation();
 }
 
-const PRODUCTS_CACHE_KEY = "codex_price_products_cache";
+const PRODUCTS_CACHE_KEY = "codex_price_products_cache_v2";
 const META_CACHE_KEY = "codex_price_meta_cache";
 
 function restoreLocalCache() {

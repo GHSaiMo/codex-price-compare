@@ -68,6 +68,10 @@ function includesNormalizedTerm(normalizedHaystack, term) {
   if (normalizedTerm === "muse") {
     return /(^|[^a-z0-9])muse(?=[^a-z]|$)/.test(normalizedHaystack);
   }
+  // google pro / 谷歌pro 限制 pro 右侧边界，避免 google profile / google proxy 误命中。
+  if (normalizedTerm === "google pro" || normalizedTerm === "谷歌pro" || normalizedTerm === "谷歌 pro") {
+    return /(?:google|谷歌)\s*pro(?=$|[^a-z])/.test(normalizedHaystack);
+  }
   return normalizedHaystack.includes(normalizedTerm);
 }
 
@@ -299,6 +303,8 @@ function normalizePrice(value) {
 const DEFAULT_PRICE_FLOORS = {
   "codex:pro_5x": 150,
   "codex:pro_20x": 100,
+  "gemini:ultra_5x": 150,
+  "gemini:ultra_20x": 200,
 };
 
 export function isBlockedPrice(price, category, subtype, rules = {}) {
@@ -640,9 +646,59 @@ function stripGeminiWarrantyNoiseText(text) {
   return output.replace(/\s+/g, " ").trim();
 }
 
+function stripGeminiAccountAgeNoiseText(text) {
+  return String(text || "")
+    .replace(/20\d{2}\s*[-~～至到–—]\s*20\d{2}\s*年?/gi, " ")
+    .replace(/(?:^|[^a-z0-9])\d{2}\s*[-~～至到–—]\s*\d{2}\s*年(?:\s*(?:左右)?\s*(?:注册|老号|老邮箱|邮箱|账号|帐号|居多))?/gi, " ")
+    .replace(/(?:^|[^a-z0-9])20\d{2}\s*年(?:\s*(?:注册|老号|老邮箱|邮箱|账号|帐号|新号))?/gi, " ")
+    .replace(/\d+\s*[-~～至到–—]\s*\d+\s*年\s*(?:左右|以上)?\s*(?:老邮箱|老号|邮箱|账号|帐号)/gi, " ")
+    .replace(/(?:半年|一两?年|\d+(?:\.\d+)?\s*年)\s*(?:左右|以上)?\s*(?:老邮箱|老号)/gi, " ")
+    .replace(/(?:1[0-2]|[1-9])\s*月\s*(?:\d{1,2}\s*[号日]|开通)/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function stripGeminiUpgradeAndNegationContext(text) {
+  return String(text || "")
+    .replace(/(?:非|不是|并非|不含|不带|没有|无|不保能薅|能薅)\s*[-_]?\s*(?:pro|ultra|ultar|plus)(?:订阅羊毛|订阅|会员)?/gi, " ")
+    .replace(/(?:适合|可用于|用于|可|用来|自行|自己|如需|支持)\s*(?:升级|开通|开|充值|充|冲)\s*(?:pro|ultra|ultar|plus|gemini|5x|20x)/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function isGeminiVerifyOrToolService(titleOnly) {
+  // 0刀卡 / 虚拟绑卡工具 / 纯学生认证（不含会员）
+  if (/(?:0|零)\s*刀卡|仅认证|单独学生认证/i.test(titleOnly)) {
+    return true;
+  }
+  // 扫码解决 / 接码 / 短信验证服务（注意排除“登录扫码直接换新”这类真实邮箱质保语）
+  if (/扫码解决|代过扫码|过扫码|扫码服务/i.test(titleOnly)) {
+    return true;
+  }
+  // 反重力纯过验证/代过/权限开通服务（非账号成品/普号/白号/邮箱）
+  const stripped = titleOnly
+    .replace(/只能激活谷歌邮箱|激活谷歌邮箱|需要自行过验证|自行过验证|已过(?:反重力|antigravity)?(?:验证|验|码)/gi, " ");
+  const hasVerifyServiceVerb = /(?:自助)?代过|过验证服务|权限开通|反重力激活|antigravity\s*激活|(?:反重力|antigravity)\s*过验证/i.test(stripped);
+  const hasAccountOrPlanNoun = /成品|普号|普通号|白号|老号|资格号|资格普号|个人谷歌|gmail邮箱|谷歌邮箱|谷歌账号|google账号|google\s*(?:个人)?邮箱|独享|会员|\bpro\b|ultra|ultar|5\s*[x×倍]|20\s*[x×倍]/i.test(stripped);
+  if (hasVerifyServiceVerb && !hasAccountOrPlanNoun) {
+    return true;
+  }
+  return false;
+}
+
+function isGeminiFamilyGroupTitle(titleOnly) {
+  const familyText = titleOnly.replace(/(?:非|不是|并非|不含|无需|不能加入)\s*家庭组/gi, " ");
+  const isWholeGroupSolo = /独享整组|整组独享|车头独享|1人独享|一人独享|家庭组管理员|admin\s*可邀|可邀\s*\d+\s*人/i.test(familyText);
+  if (isWholeGroupSolo) return false;
+  return /家庭组|拼车|拼团|合租|车位|月席|席位邀请|家庭组席位|家庭组邀请|家庭组位置/i.test(familyText);
+}
+
 function durationMetaGemini(subtype, matches = []) {
-  if (subtype === "m24" || subtype === "m18") {
+  if (subtype === "m24") {
     return { subtype: "m24", durationDays: 730, durationLabel: "24M", matches };
+  }
+  if (subtype === "m18") {
+    return { subtype: "m18", durationDays: 540, durationLabel: "18M", matches };
   }
   if (subtype === "m12" || subtype === "y1") {
     return { subtype: "m12", durationDays: 365, durationLabel: "12M", matches };
@@ -650,18 +706,23 @@ function durationMetaGemini(subtype, matches = []) {
   if (subtype === "m6") {
     return { subtype: "m6", durationDays: 180, durationLabel: "6M", matches };
   }
-  if (subtype === "m3" || subtype === "m1") {
+  if (subtype === "m3") {
     return { subtype: "m3", durationDays: 90, durationLabel: "3M", matches };
   }
-  return { subtype: "unsupported", durationDays: null, durationLabel: "Unsupported", matches };
+  if (subtype === "m1") {
+    return { subtype: "m1", durationDays: 30, durationLabel: "1M", matches };
+  }
+  return { subtype: "unsupported", durationDays: null, durationLabel: null, matches };
 }
 
 function matchGeminiDuration(text, durationTerms = {}) {
   const ordered = [
-    ["m3", durationTerms.m3 || []],
     ["m24", durationTerms.m24 || []],
+    ["m18", durationTerms.m18 || []],
     ["m12", durationTerms.m12 || durationTerms.y1 || []],
     ["m6", durationTerms.m6 || []],
+    ["m3", durationTerms.m3 || []],
+    ["m1", durationTerms.m1 || []],
   ];
 
   for (const [subtype, terms] of ordered) {
@@ -674,17 +735,22 @@ function matchGeminiDuration(text, durationTerms = {}) {
   const explicitM = text.match(/(?:^|[^a-z0-9])(1|2|3|6|12|18|24)\s*m(?=$|[^a-z0-9])/i);
   if (explicitM) {
     const m = explicitM[1];
-    if (m === "24" || m === "18") return durationMetaGemini("m24", [explicitM[0].trim()]);
+    if (m === "24") return durationMetaGemini("m24", [explicitM[0].trim()]);
+    if (m === "18") return durationMetaGemini("m18", [explicitM[0].trim()]);
     if (m === "12") return durationMetaGemini("m12", [explicitM[0].trim()]);
     if (m === "6") return durationMetaGemini("m6", [explicitM[0].trim()]);
-    if (m === "3" || m === "2" || m === "1") return durationMetaGemini("m3", [explicitM[0].trim()]);
-    return durationMetaGemini("unsupported", [explicitM[0].trim()]);
+    if (m === "3") return durationMetaGemini("m3", [explicitM[0].trim()]);
+    if (m === "2" || m === "1") return durationMetaGemini("m1", [explicitM[0].trim()]);
+    return null;
   }
 
-  const yearMatch = text.match(/(?:^|[^a-z0-9])(?:(\d+(?:\.\d+)?)\s*年|一年半|1\.5\s*年|两\s*年|年卡|(\d+)\s*year|one\s*year|two\s*year)(?=$|[^a-z0-9])/i);
+  const yearMatch = text.match(/(?:^|[^a-z0-9])(?:([1-5](?:\.\d+)?)\s*年|一年半|1\.5\s*年|两\s*年|年卡|([1-5])\s*year|one\s*year|two\s*year)(?=$|[^a-z0-9])/i);
   if (yearMatch) {
-    if (/两年|2\s*年|2\s*year|two\s*year|一年半|1\.5/i.test(yearMatch[0])) {
+    if (/两年|2\s*年|2\s*year|two\s*year/i.test(yearMatch[0])) {
       return durationMetaGemini("m24", [yearMatch[0].trim()]);
+    }
+    if (/一年半|1\.5/i.test(yearMatch[0])) {
+      return durationMetaGemini("m18", [yearMatch[0].trim()]);
     }
     if (/半年|0\.5/i.test(yearMatch[0])) {
       return durationMetaGemini("m6", [yearMatch[0].trim()]);
@@ -697,11 +763,12 @@ function matchGeminiDuration(text, durationTerms = {}) {
     const numMap = { "半": 0.5, "一": 1, "两": 2, "二": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9, "十": 10, "十二": 12, "十八": 18, "二十四": 24 };
     const months = numMap[monthMatch[1]] ?? Number(monthMatch[1]);
     if (Number.isFinite(months)) {
-      if (months > 12) return durationMetaGemini("m24", [monthMatch[0]]);
-      if (months > 6 && months <= 12) return durationMetaGemini("m12", [monthMatch[0]]);
-      if (months > 3 && months <= 6) return durationMetaGemini("m6", [monthMatch[0]]);
-      if (months <= 3) return durationMetaGemini("m3", [monthMatch[0]]);
-      return durationMetaGemini("unsupported", [monthMatch[0]]);
+      if (months >= 24) return durationMetaGemini("m24", [monthMatch[0]]);
+      if (months >= 18) return durationMetaGemini("m18", [monthMatch[0]]);
+      if (months > 6) return durationMetaGemini("m12", [monthMatch[0]]);
+      if (months > 3) return durationMetaGemini("m6", [monthMatch[0]]);
+      if (months >= 3) return durationMetaGemini("m3", [monthMatch[0]]);
+      if (months > 0) return durationMetaGemini("m1", [monthMatch[0]]);
     }
   }
 
@@ -709,11 +776,12 @@ function matchGeminiDuration(text, durationTerms = {}) {
   if (dayMatch) {
     const days = Number(dayMatch[1]);
     if (Number.isFinite(days)) {
-      if (days > 365) return durationMetaGemini("m24", [dayMatch[0]]);
-      if (days > 180 && days <= 365) return durationMetaGemini("m12", [dayMatch[0]]);
-      if (days > 90 && days <= 180) return durationMetaGemini("m6", [dayMatch[0]]);
-      if (days <= 90) return durationMetaGemini("m3", [dayMatch[0]]);
-      return durationMetaGemini("unsupported", [dayMatch[0]]);
+      if (days >= 700) return durationMetaGemini("m24", [dayMatch[0]]);
+      if (days >= 500) return durationMetaGemini("m18", [dayMatch[0]]);
+      if (days > 180) return durationMetaGemini("m12", [dayMatch[0]]);
+      if (days > 90) return durationMetaGemini("m6", [dayMatch[0]]);
+      if (days >= 80) return durationMetaGemini("m3", [dayMatch[0]]);
+      if (days >= 25) return durationMetaGemini("m1", [dayMatch[0]]);
     }
   }
 
@@ -730,9 +798,7 @@ function classifyGeminiProduct(titleText, descriptionText, rules) {
   }
 
   const exclusionMatches = matchedTerms(combined, rules.geminiExclusionTerms || [])
-    .filter((term) => {
-      return matchedTerms(titleOnly, [term]).length > 0;
-    });
+    .filter((term) => matchedTerms(titleOnly, [term]).length > 0);
   if (exclusionMatches.length > 0) {
     return buildResult(
       "other",
@@ -744,64 +810,127 @@ function classifyGeminiProduct(titleText, descriptionText, rules) {
   }
 
   // Leonardo / 绘图聚合模型排除
-  if (/leonardo|绘图|图片模型/i.test(titleOnly) && !/gemini\s*(?:pro|ultra|1\.5|2|3|advanced)/i.test(titleOnly)) {
+  if (/leonardo|绘图|图片模型/i.test(titleOnly) && !/gemini\s*(?:pro|ultra|1\.5|2|3|4|advanced)/i.test(titleOnly)) {
     return buildResult("other", "unknown", 0, [], ["命中第三方模型聚合商品排除规则"]);
   }
 
-  // 排除 Google/Gemini 接码与短信验证类服务，防止有效期天数被误判为 Gemini 订阅时长
+  // 排除 Google/Gemini 接码与短信验证类服务
   const hasGeminiSmsService = (
-    /(?:短效|长效|单次|\d+次|一次)?接\s*[-_]?\s*(?:码|马|吗|🐴|🐎)|短信接\s*[-_]?\s*(?:码|马|吗|🐴|🐎)|短信验证|手机验证|号码租用|获取验证码|收码/i.test(titleOnly)
+    /(?:短效|长效|单次|\d+次|一次)?接\s*[-_]?\s*(?:码|马|吗|🐴|🐎)|短信接\s*[-_]?\s*(?:码|马|吗|🐴|🐎)|短信验证|手机验证|号码租用|获取验证码|短效验证码|收码/i.test(titleOnly)
     && !/(?:已|未|没|免|无需)接\s*[-_]?\s*(?:码|马|🐴|🐎)/.test(titleOnly)
   );
   if (hasGeminiSmsService) {
     return buildResult("other", "unknown", 0, [], ["命中Gemini接码服务排除规则"]);
   }
 
-  const cleanedTitleForNoise = stripGeminiWarrantyNoiseText(stripNoiseDurationText(titleOnly, rules.geminiNoiseDurationTerms || []));
-  const cleanedCombinedForNoise = stripGeminiWarrantyNoiseText(stripNoiseDurationText(combined, rules.geminiNoiseDurationTerms || []));
-
-  const titleDuration = matchGeminiDuration(cleanedTitleForNoise, rules.geminiDurationTerms || {});
-  const combinedDuration = matchGeminiDuration(cleanedCombinedForNoise, rules.geminiDurationTerms || {});
-
-  let explicitDuration = null;
-  if (titleDuration) {
-    if (["m3", "m6", "m12", "m24"].includes(titleDuration.subtype)) {
-      explicitDuration = titleDuration;
-    } else {
-      return buildResult(
-        "other",
-        "unknown",
-        0,
-        [],
-        [`标题明确为不支持的时长规格(${titleDuration.matches?.[0] || titleDuration.subtype})，丢弃`],
-      );
-    }
-  } else if (combinedDuration && ["m3", "m6", "m12", "m24"].includes(combinedDuration.subtype)) {
-    explicitDuration = combinedDuration;
+  // 排除 0刀卡、扫码解决、纯学生认证、纯反重力代过验证服务
+  if (isGeminiVerifyOrToolService(titleOnly)) {
+    return buildResult("other", "unknown", 0, [], ["命中Gemini工具/辅助服务排除规则"]);
   }
 
-  if (!explicitDuration) {
-    return buildResult("other", "unknown", 0, [], ["未匹配到Gemini有效时长规格(3M/6M/12M/24M)，丢弃"]);
-  }
-
-  const reasons = [
-    ...anchorMatches.slice(0, 2).map((term) => `命中Gemini锚点词: ${term}`),
-  ];
-  if (explicitDuration.matches?.length > 0) {
-    reasons.push(...explicitDuration.matches.slice(0, 2).map((term) => `命中时长/套餐: ${term}`));
-  }
-
-  return buildResult(
-    "gemini",
-    explicitDuration.subtype,
-    0.9,
-    ["gemini", explicitDuration.subtype],
-    reasons,
-    {
-      durationDays: explicitDuration.durationDays,
-      durationLabel: explicitDuration.durationLabel,
-    },
+  const cleanedTitleForDuration = stripGeminiAccountAgeNoiseText(
+    stripGeminiWarrantyNoiseText(stripNoiseDurationText(titleOnly, rules.geminiNoiseDurationTerms || [])),
   );
+  const cleanedCombinedForDuration = stripGeminiAccountAgeNoiseText(
+    stripGeminiWarrantyNoiseText(stripNoiseDurationText(combined, rules.geminiNoiseDurationTerms || [])),
+  );
+
+  let durationInfo = matchGeminiDuration(cleanedTitleForDuration, rules.geminiDurationTerms || {})
+    || matchGeminiDuration(cleanedCombinedForDuration, rules.geminiDurationTerms || {});
+  if (!durationInfo && /(?:质保|保)\s*(?:订阅)?\s*(?:30\s*天|一个月|1\s*个?月)/i.test(titleOnly)) {
+    durationInfo = durationMetaGemini("m1", ["质保30天"]);
+  }
+
+  const cleanedForTier = stripGeminiUpgradeAndNegationContext(titleOnly);
+  const hasUltra20x = /(?:^|[^a-z0-9]|gemini|ultra|ultar)20\s*[x×倍](?=$|[^a-z0-9])|200\s*(?:刀|美金|美元|\$)|250\s*(?:刀|美金|美元|\$)|30\s*tb|25000\s*积分|45000\s*积分/i.test(cleanedForTier);
+  const hasUltra5x = /(?:^|[^a-z0-9]|gemini|ultra|ultar)5\s*[x×倍](?=$|[^a-z0-9])|100\s*(?:刀|美金|美元|\$)|20\s*tb/i.test(cleanedForTier);
+  const hasUltraWord = /ultra|ultar/i.test(cleanedForTier);
+  const hasProWord = /(?:^|[^a-z0-9])(?:gemini|google\s*ai|antigravity|反重力|3\.1|4\.0|4|2\.5)?\s*pro(?=$|[^a-z])|geminipro|antigravitypro|20\s*(?:刀|美金|美元|\$)|(?:^|[^a-z0-9])[25]\s*tb(?=$|[^a-z0-9])|advanced/i.test(cleanedForTier);
+  const hasPlusWord = /(?:^|[^a-z0-9])(?:gemini)?\s*plus(?=$|[^a-z0-9])/i.test(cleanedForTier);
+
+  // 1. 排除纯 Google AI Plus (200GB 非 Pro / 非 Ultra) 档位，防止低价 Plus 链接污染 Pro 榜单
+  if (hasPlusWord && !hasProWord && !hasUltraWord && !hasUltra5x && !hasUltra20x) {
+    return buildResult("other", "unknown", 0, [], ["命中Gemini Plus非Pro档位排除规则"]);
+  }
+
+  const baseDurationExtra = {
+    durationDays: durationInfo?.durationDays ?? null,
+    durationLabel: durationInfo?.durationLabel ?? null,
+  };
+  const anchorReasons = anchorMatches.slice(0, 2).map((term) => `命中Gemini锚点词: ${term}`);
+
+  // 2. 家庭组 / 拼车车位（含 Pro 拼车与 Ultra 5x/20x 家庭组月席，不含“非家庭组”与“独享整组/车头独享”）
+  if (isGeminiFamilyGroupTitle(titleOnly)) {
+    const reasons = [...anchorReasons, "命中家庭组/拼车特征"];
+    if (durationInfo?.matches?.length) reasons.push(`命中时长: ${durationInfo.matches[0]}`);
+    return buildResult("gemini", "family", 0.92, ["gemini", "family"], reasons, baseDurationExtra);
+  }
+
+  // 3. Ultra 20x 独享（200/250 刀 / 30TB / 独享整组 Admin）
+  if (hasUltra20x) {
+    const reasons = [...anchorReasons, "命中Ultra 20x档位特征"];
+    if (durationInfo?.matches?.length) reasons.push(`命中时长: ${durationInfo.matches[0]}`);
+    return buildResult("gemini", "ultra_20x", 0.94, ["gemini", "ultra_20x"], reasons, baseDurationExtra);
+  }
+
+  // 4. Ultra 5x 独享（100 刀 / 20TB）
+  if (hasUltra5x) {
+    const reasons = [...anchorReasons, "命中Ultra 5x档位特征"];
+    if (durationInfo?.matches?.length) reasons.push(`命中时长: ${durationInfo.matches[0]}`);
+    return buildResult("gemini", "ultra_5x", 0.94, ["gemini", "ultra_5x"], reasons, baseDurationExtra);
+  }
+
+  // 5. 标题仅标明 Ultra 未标 5x/20x 时，参考描述判断，否则默认归入 Ultra 20x
+  if (hasUltraWord) {
+    const descHas5x = /(?:^|[^a-z0-9])5\s*[x×倍](?=$|[^a-z0-9])|100\s*(?:刀|美金|美元|\$)|20\s*tb/i.test(descriptionText);
+    const descHas20x = /(?:^|[^a-z0-9])20\s*[x×倍](?=$|[^a-z0-9])|200\s*(?:刀|美金|美元|\$)|250\s*(?:刀|美金|美元|\$)|30\s*tb|25000\s*积分/i.test(descriptionText);
+    const subtype = (descHas5x && !descHas20x) ? "ultra_5x" : "ultra_20x";
+    const reasons = [...anchorReasons, `命中Ultra档位特征(${subtype})`];
+    return buildResult("gemini", subtype, 0.9, ["gemini", subtype], reasons, baseDurationExtra);
+  }
+
+  // 6. 反重力资格白号 / 带反重力说明的纯 Gmail 账号 -> gemini/gmail
+  const hasGmailOrAccountIdentity = /gmail|谷歌邮箱|谷歌账号|谷歌帐号|google账号|google帐号|google\s*(?:个人)?邮箱|谷歌\s*(?:个人)?邮箱/i.test(titleOnly);
+  const hasAntigravityAnchor = /antigravity|反重力/i.test(titleOnly);
+  const hasWhiteAccountSignal = /普号|普通号|白号|free|无订阅|无会员|资格号|资格普号|不带\s*pro|无\s*pro|不含\s*pro/i.test(titleOnly);
+  const hasPaidSubscriptionSignal = /代充|直充|官方充值|自助充值|代开|ios|i0s|cdk|激活链接|兑换链接|优惠链接|订阅|会员|月卡|季卡|年卡/i.test(titleOnly);
+
+  if (!hasProWord) {
+    if (hasGmailOrAccountIdentity && !hasPaidSubscriptionSignal && !durationInfo) {
+      return buildResult("gemini", "gmail", 0.9, ["gemini", "gmail"], [...anchorReasons, "命中Gmail/反重力白号特征"], {
+        durationDays: null,
+        durationLabel: "Gmail",
+      });
+    }
+    if (hasAntigravityAnchor && (hasWhiteAccountSignal || (!hasPaidSubscriptionSignal && !durationInfo && /成品号|老号|账号|帐号|已过验证|已过验/.test(titleOnly) && !/gemini\s*4|opus\s*5/i.test(titleOnly)))) {
+      return buildResult("gemini", "gmail", 0.9, ["gemini", "gmail"], [...anchorReasons, "命中反重力资格白号特征"], {
+        durationDays: null,
+        durationLabel: "Gmail",
+      });
+    }
+  }
+
+  // 7. 排除非反重力/非Gmail的纯“普号/体验号（无会员）”
+  if (!hasProWord && /普号|普通号|白号|free|体验号|无会员|无订阅/i.test(titleOnly)) {
+    return buildResult("other", "unknown", 0, [], ["命中Gemini无会员普号排除规则"]);
+  }
+
+  // 8. Gemini Pro 独享（明确带 Pro 或带订阅/代充/兑换链接/时长/模型4交付特征）
+  const hasProDeliverySignal = hasProWord
+    || Boolean(durationInfo)
+    || hasPaidSubscriptionSignal
+    || /成品号|成品账号|gemini\s*4|opus\s*5/i.test(titleOnly);
+
+  if (!hasProDeliverySignal) {
+    return buildResult("other", "unknown", 0, [], ["未匹配到Gemini有效套餐或交付特征，丢弃"]);
+  }
+
+  const reasons = [...anchorReasons, hasProWord ? "命中Gemini Pro档位特征" : "命中Gemini订阅/交付特征"];
+  if (durationInfo?.matches?.length) {
+    reasons.push(`命中时长: ${durationInfo.matches[0]}`);
+  }
+
+  return buildResult("gemini", "pro", 0.9, ["gemini", "pro"], reasons, baseDurationExtra);
 }
 
 export function isPureGmailProduct(titleText, descriptionText = "") {
@@ -810,14 +939,23 @@ export function isPureGmailProduct(titleText, descriptionText = "") {
 
   // 1. 必须命中 Google / Gmail 身份词或注册老号模式
   const hasGmailIdentity = (
-    /gmail|谷歌邮箱|谷歌账号|谷歌帐号|google账号|google帐号|google账户|google帐户|google\s*邮箱|google邮箱|谷歌老号|gmail老号|gmail邮箱|谷歌mail|谷歌成品/i.test(lower) ||
+    /gmail|谷歌\s*(?:个人)?邮箱|谷歌账号|谷歌帐号|google账号|google帐号|google账户|google帐户|google\s*(?:个人)?邮箱|谷歌老号|gmail老号|gmail邮箱|谷歌mail|谷歌成品/i.test(lower) ||
     /(?:\d{2}[-_~至到]\d{2}|\d{4})\s*年?\s*(?:左右注册)?\s*(?:gmail|谷歌)/i.test(lower) ||
     /(?:老号|成品老号|邮箱成品).{0,10}(?:gmail|谷歌)/i.test(lower)
   );
   if (!hasGmailIdentity) return false;
 
-  // 2. 接码 / OTP 号码租用排除
-  if (/(?:短效|长效|单次|\d+次|一次)?接\s*[-_]?\s*(?:码|马|吗|🐴|🐎)|一次(?:码|马)|短信接\s*[-_]?\s*(?:码|马|吗|🐴|🐎)|短信验证(?:码|马)?|手机验证(?:码|马)?|号码租用|获取验证码|扫码短信|otp\s*号码|换号|无限换号|秒接|收码/i.test(lower)) {
+  // 2. 接码 / OTP / 扫码解决 / 反重力纯代过验证服务排除
+  if (/(?:短效|长效|单次|\d+次|一次)?接\s*[-_]?\s*(?:码|马|吗|🐴|🐎)|一次(?:码|马)|短信接\s*[-_]?\s*(?:码|马|吗|🐴|🐎)|短信验证(?:码|马)?|手机(?:短效)?验证(?:码|马)?|短效验证码|号码租用|获取验证码|扫码短信|扫码解决|otp\s*号码|换号|无限换号|秒接|收码/i.test(lower)) {
+    return false;
+  }
+  if (isGeminiVerifyOrToolService(lower)) {
+    return false;
+  }
+
+  // 2.5 排除 Apple ID 账号（仅因含“gmail后缀高权重”被误命中）
+  if (/(?:(?:^|[^a-z0-9])id\s*账号|可下\s*app|apple\s*id|苹果\s*id)/i.test(lower)
+      && !/(?:谷歌\s*(?:个人)?邮箱|谷歌账号|谷歌帐号|google\s*(?:个人)?邮箱|google\s*账号|google\s*帐号)/i.test(lower)) {
     return false;
   }
 
@@ -826,9 +964,12 @@ export function isPureGmailProduct(titleText, descriptionText = "") {
     return false;
   }
 
-  // 4. Gemini 订阅会员排除 (具有有效时长)
-  if (/(?:gemini|双子座|google\s*ai|google\s*one\s*ai)/i.test(lower) &&
-      /(?:18\s*个?月|一年半|1\.5\s*年|540\s*天|12\s*个?月|一年|年卡|365\s*天|3\s*个?月|季卡|90\s*天|google\s*one\s*5tb|兑换链接)/i.test(lower)) {
+  // 4. Gemini 订阅会员排除 (具有订阅档位或有效时长)
+  const cleanedLower = stripGeminiUpgradeAndNegationContext(lower);
+  if (/(?:gemini|双子座|google\s*ai|google\s*one\s*ai|antigravity|反重力)/i.test(lower) && (
+      /(?:(?:^|[^a-z0-9]|gemini|antigravity)pro(?=$|[^a-z])|ultra|ultar|(?:^|[^a-z0-9]|gemini|ultra|ultar)(?:5|20)\s*[x×倍]|(?:^|[^a-z0-9])plus(?=$|[^a-z0-9]))/i.test(cleanedLower) ||
+      /(?:18\s*个?月|一年半|1\.5\s*年|540\s*天|12\s*个?月|一年|年卡|365\s*天|6\s*个?月|半年|3\s*个?月|季卡|90\s*天|google\s*one\s*5tb|兑换链接|激活链接)/i.test(lower)
+  )) {
     return false;
   }
 
@@ -1085,11 +1226,11 @@ export function matchManualOverride(title, rules = {}, context = {}, precomputed
 
           if (durationDays == null && durationLabel == null) {
             if (category === "gemini") {
-              if (subtype === "m3" || subtype === "m1") { durationDays = 90; durationLabel = "3M"; }
+              if (subtype === "gmail") { durationDays = null; durationLabel = "Gmail"; }
+              else if (subtype === "m3" || subtype === "m1") { durationDays = 90; durationLabel = "3M"; }
               else if (subtype === "m6") { durationDays = 180; durationLabel = "6M"; }
               else if (subtype === "m12") { durationDays = 365; durationLabel = "12M"; }
               else if (subtype === "m24" || subtype === "m18") { durationDays = 730; durationLabel = "24M"; }
-              else if (subtype === "gmail") { durationDays = null; durationLabel = "Gmail"; }
             } else if (category === "grok") {
               if (subtype === "m1") { durationDays = 30; durationLabel = "1M"; }
               else if (subtype === "m3") { durationDays = 90; durationLabel = "3M"; }

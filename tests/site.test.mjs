@@ -23,12 +23,12 @@ assert.match(html, /class="toolbar-row toolbar-row-search" hidden/);
 assert.match(html, /id="searchInput"/);
 assert.match(html, /id="shopFilter"/);
 assert.match(html, /搜索标题或店铺/);
-assert.match(html, /Codex 比价/);
+assert.match(html, /Gemini 比价/);
 assert.match(html, /id="documentTitle"/);
 assert.match(html, /href="assets\/logo\.svg"/);
 assert.match(html, /class="brand-logo"/);
 assert.match(html, /id="pageTitle"/);
-assert.match(html, /<h1 id="pageTitle">Codex 比价<\/h1>/);
+assert.match(html, /<h1 id="pageTitle">Gemini 比价<\/h1>/);
 assert.match(html, /本站仅汇总公开商品信息供参考/);
 assert.match(html, /不代表对任何店铺或商品质量作出背书/);
 assert.match(html, /<p class="summary" id="summary">正在读取商品数据\.\.\.<\/p>/);
@@ -63,17 +63,15 @@ assert.doesNotMatch(html, /二级标签/);
 assert.doesNotMatch(html, /显示设置/);
 assert.match(html, /id="sortButton"/);
 assert.match(html, /价格升序/);
-assert.match(html, /data-mode="codex" aria-pressed="true">Codex/);
-assert.match(html, /data-mode="grok" aria-pressed="false">Grok/);
-assert.match(html, /data-mode="gemini" aria-pressed="false">Gemini/);
+assert.match(html, /data-mode="gemini" aria-pressed="true">Gemini[\s\S]*data-mode="codex" aria-pressed="false">Codex[\s\S]*data-mode="grok" aria-pressed="false">Grok/);
 assert.match(html, /id="subtypeGroup"/);
-assert.match(html, /data-subtype="free" aria-pressed="false">Free/);
+assert.match(html, /data-subtype="gmail" aria-pressed="false">Gmail/);
 assert.doesNotMatch(html, /data-subtype="go"/);
 assert.doesNotMatch(html, />Go</);
-assert.match(html, /data-subtype="plus" aria-pressed="true">Plus/);
-assert.match(html, /data-subtype="pro_5x" aria-pressed="false">5x/);
-assert.match(html, /data-subtype="pro_20x" aria-pressed="false">20x/);
-assert.match(html, /data-subtype="codex_sms" aria-pressed="false">SMS/);
+assert.match(html, /data-subtype="pro" aria-pressed="true">Pro/);
+assert.match(html, /data-subtype="family" aria-pressed="false">拼车/);
+assert.match(html, /data-subtype="ultra_5x" aria-pressed="false">5x/);
+assert.match(html, /data-subtype="ultra_20x" aria-pressed="false">20x/);
 assert.doesNotMatch(html, /value="unknown"/);
 assert.doesNotMatch(html, /命中/);
 assert.match(html, /<p class="empty-state content-column" id="emptyState" hidden>没有匹配的商品。<\/p>/);
@@ -127,8 +125,11 @@ assert.doesNotMatch(app, /y1/);
 assert.match(app, /1M/);
 assert.match(app, /12M/);
 assert.match(app, /defaultSubtype: "m1"/);
-assert.match(app, /defaultSubtype: "m24"/);
+assert.match(app, /defaultSubtype: "pro"/);
 assert.match(app, /id: "gemini"/);
+assert.match(app, /ultra_5x/);
+assert.match(app, /ultra_20x/);
+assert.match(app, /family/);
 assert.doesNotMatch(app, /Others/);
 assert.doesNotMatch(app, /others/);
 assert.match(app, /切换品牌时回到该模式默认标签/);
@@ -258,57 +259,80 @@ assert.match(app, /product-group-children/);
     "https://pay.ldxp.cn/item/abc",
   );
 
-  // URL subtype 格式测试：对齐 m6, m12, m24 及 m18 归入 m24 规则
-  assert.equal(sandbox.subtypeForUrl("m24"), "m24");
-  assert.equal(sandbox.subtypeForUrl("m18"), "m24");
-  assert.equal(sandbox.subtypeForUrl("m6"), "m6");
+  // URL subtype 格式测试：Gemini 新方案A (gmail/pro/family/5x/20x) 及旧链接兼容
+  assert.equal(sandbox.subtypeForUrl("gmail"), "gmail");
+  assert.equal(sandbox.subtypeForUrl("pro"), "pro");
+  assert.equal(sandbox.subtypeForUrl("family"), "family");
+  assert.equal(sandbox.subtypeForUrl("ultra_5x"), "5x");
+  assert.equal(sandbox.subtypeForUrl("ultra_20x"), "20x");
+  assert.equal(sandbox.subtypeForUrl("pro_5x"), "5x");
+  assert.equal(sandbox.subtypeForUrl("pro_20x"), "20x");
   assert.equal(sandbox.subtypeForUrl("m1"), "m1");
   assert.equal(sandbox.subtypeForUrl("m3"), "m3");
   assert.equal(sandbox.subtypeForUrl("m12"), "m12");
 
-  // 历史参数 y1, others 不再兼容，解析回退到对应模式的默认子类型
+  const getCurrentMode = () => vm.runInContext("currentMode", sandbox);
   const getCurrentSubtype = () => vm.runInContext("currentSubtype", sandbox);
 
-  sandbox.window.location.search = "?mode=gemini&type=y1";
+  // 默认模式应为 gemini，默认子类型为 pro
+  sandbox.window.location.search = "";
   sandbox.readStateFromUrl();
-  assert.equal(getCurrentSubtype(), "m24");
+  assert.equal(getCurrentMode(), "gemini");
+  assert.equal(getCurrentSubtype(), "pro");
 
-  sandbox.window.location.search = "?mode=gemini&type=others";
-  sandbox.readStateFromUrl();
-  assert.equal(getCurrentSubtype(), "m24");
-
-  sandbox.window.location.search = "?mode=gemini&type=m18";
-  sandbox.readStateFromUrl();
-  assert.equal(getCurrentSubtype(), "m24");
-
-  sandbox.window.location.search = "?mode=gemini&type=m24";
-  sandbox.readStateFromUrl();
-  assert.equal(getCurrentSubtype(), "m24");
-
-  sandbox.window.location.search = "?mode=gemini&type=m6";
-  sandbox.readStateFromUrl();
-  assert.equal(getCurrentSubtype(), "m6");
-
-  sandbox.window.location.search = "?mode=gemini&type=m12";
-  sandbox.readStateFromUrl();
-  assert.equal(getCurrentSubtype(), "m12");
-
-  sandbox.window.location.search = "?mode=gemini&type=m3";
-  sandbox.readStateFromUrl();
-  assert.equal(getCurrentSubtype(), "m3");
-
-  sandbox.window.location.search = "?mode=gemini&type=m1";
-  sandbox.readStateFromUrl();
-  assert.equal(getCurrentSubtype(), "m3");
-
-  sandbox.window.location.search = "?mode=grok&type=m3";
-  sandbox.readStateFromUrl();
-  assert.equal(getCurrentSubtype(), "m3");
-
+  // Gemini 方案A 各子类型 URL 解析
   sandbox.window.location.search = "?mode=gemini&type=gmail";
   sandbox.readStateFromUrl();
+  assert.equal(getCurrentMode(), "gemini");
   assert.equal(getCurrentSubtype(), "gmail");
-  assert.equal(sandbox.subtypeForUrl("gmail"), "gmail");
+
+  sandbox.window.location.search = "?mode=gemini&type=pro";
+  sandbox.readStateFromUrl();
+  assert.equal(getCurrentSubtype(), "pro");
+
+  sandbox.window.location.search = "?mode=gemini&type=family";
+  sandbox.readStateFromUrl();
+  assert.equal(getCurrentSubtype(), "family");
+
+  sandbox.window.location.search = "?mode=gemini&type=5x";
+  sandbox.readStateFromUrl();
+  assert.equal(getCurrentSubtype(), "ultra_5x");
+
+  sandbox.window.location.search = "?mode=gemini&type=20x";
+  sandbox.readStateFromUrl();
+  assert.equal(getCurrentSubtype(), "ultra_20x");
+
+  // Gemini 历史时长参数 (m1/m3/m6/m12/m18/m24) 与废弃参数 (y1/others) 兼容回落到 pro
+  for (const legacyType of ["y1", "others", "m1", "m3", "m6", "m12", "m18", "m24"]) {
+    sandbox.window.location.search = `?mode=gemini&type=${legacyType}`;
+    sandbox.readStateFromUrl();
+    assert.equal(getCurrentMode(), "gemini");
+    assert.equal(getCurrentSubtype(), "pro", `Legacy Gemini type=${legacyType} should fallback to pro`);
+  }
+
+  // Codex 模式 URL 解析不受影响
+  sandbox.window.location.search = "?mode=codex";
+  sandbox.readStateFromUrl();
+  assert.equal(getCurrentMode(), "codex");
+  assert.equal(getCurrentSubtype(), "plus");
+
+  sandbox.window.location.search = "?mode=codex&type=5x";
+  sandbox.readStateFromUrl();
+  assert.equal(getCurrentSubtype(), "pro_5x");
+
+  sandbox.window.location.search = "?mode=codex&type=20x";
+  sandbox.readStateFromUrl();
+  assert.equal(getCurrentSubtype(), "pro_20x");
+
+  sandbox.window.location.search = "?mode=codex&type=pro";
+  sandbox.readStateFromUrl();
+  assert.equal(getCurrentSubtype(), "pro_5x");
+
+  // Grok 模式 URL 解析不受影响
+  sandbox.window.location.search = "?mode=grok&type=m3";
+  sandbox.readStateFromUrl();
+  assert.equal(getCurrentMode(), "grok");
+  assert.equal(getCurrentSubtype(), "m3");
 
   sandbox.window.location.search = "?mode=grok&type=m12";
   sandbox.readStateFromUrl();
@@ -334,7 +358,7 @@ assert.match(app, /product-group-children/);
 assert.match(app, /function triggerFilterAnimation/);
 assert.match(app, /render\(\{ animate: true \}\)/);
 assert.match(app, /defaultSubtype: "plus"/);
-assert.match(app, /currentSubtype = modeConfigs.codex.defaultSubtype/);
+assert.match(app, /currentSubtype = modeConfigs\.gemini\.defaultSubtype/);
 assert.match(app, /syncSubtypeButtons/);
 assert.match(app, /syncSortButton/);
 assert.doesNotMatch(app, /selectedSubtypes/);
