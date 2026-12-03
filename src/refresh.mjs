@@ -8,9 +8,10 @@ const gzipAsync = promisify(gzipCb);
 
 import {
   classifyProduct,
+  isBlockedPrice,
   normalize16688Product,
   normalizeAcgProduct,
-  normalizeDujiaoProduct,
+  normalizeDujiaoProducts,
   normalizeLdxpProduct,
   sortProductsForDisplay,
 } from "./cleaning.mjs";
@@ -719,6 +720,13 @@ export function reclassifyProductItem(item, rules, sources = null) {
     id: item.id,
   });
   if (!classification || classification.category === "other") return null;
+  if (
+    typeof item.price === "number"
+    && !classification.bypassPriceFloor
+    && isBlockedPrice(item.price, classification.category, classification.subtype, rules)
+  ) {
+    return null;
+  }
 
   let url = item.url;
   let sourceUrl = item.sourceUrl;
@@ -987,9 +995,7 @@ async function fetchDujiao(source, rules, options = {}) {
           : Array.isArray(data.data?.items)
             ? data.data.items
             : [];
-  return list
-    .map((raw) => normalizeDujiaoProduct(raw, source, rules))
-    .filter(Boolean);
+  return list.flatMap((raw) => normalizeDujiaoProducts(raw, source, rules));
 }
 
 async function fetch16688(source, rules, options = {}) {
@@ -1220,9 +1226,10 @@ export async function refreshProducts({ nextRefreshAt = null } = {}) {
         name: "Grok",
         subtypes: [
           { id: "free", label: "Free" },
-          { id: "m1", label: "1M" },
-          { id: "m3", label: "3M" },
-          { id: "m12", label: "12M" },
+          { id: "plus", label: "Plus" },
+          { id: "premium", label: "Premium" },
+          { id: "super", label: "Super" },
+          { id: "ultra", label: "Ultra" },
         ],
       },
     ],
@@ -1230,7 +1237,7 @@ export async function refreshProducts({ nextRefreshAt = null } = {}) {
       { id: "gemini", name: "Gemini", subtypes: rules.geminiSubtypes || ["gmail", "pro", "family", "ultra_5x", "ultra_20x"] },
       { id: "codex", name: "Codex", subtypes: rules.codexSubtypes },
       { id: "sms", name: "接码", subtypes: [rules.smsSubtype] },
-      { id: "grok", name: "Grok", subtypes: rules.grokSubtypes || ["free", "m1", "m3", "m12"] },
+      { id: "grok", name: "Grok", subtypes: rules.grokSubtypes || ["free", "plus", "premium", "super", "ultra"] },
     ],
     items: sortedItems,
   };

@@ -102,7 +102,7 @@ node --check server.mjs && node --check src/cleaning.mjs && node --check app.js 
   * 普号：`manualOverrides.codex.free`
   * API：`manualOverrides.codex.api`
 * **SMS (接码)**：`manualOverrides.sms.codex_sms`
-* **Grok**：`manualOverrides.grok.m1` / `m3` / `m12` / `free`
+* **Grok**：`manualOverrides.grok.free` / `plus` / `premium` / `super` / `ultra`
 * **Gemini**：`manualOverrides.gemini.gmail` / `pro` / `family` / `ultra_5x` / `ultra_20x`
 * **手工排除 (黑名单)**：`manualOverrides.other.unknown`
 

@@ -122,14 +122,15 @@ assert.match(app, /m1/);
 assert.match(app, /m3/);
 assert.match(app, /m12/);
 assert.doesNotMatch(app, /y1/);
-assert.match(app, /1M/);
-assert.match(app, /12M/);
-assert.match(app, /defaultSubtype: "m1"/);
+assert.match(app, /defaultSubtype: "plus"/);
 assert.match(app, /defaultSubtype: "pro"/);
 assert.match(app, /id: "gemini"/);
 assert.match(app, /ultra_5x/);
 assert.match(app, /ultra_20x/);
 assert.match(app, /family/);
+assert.match(app, /id: "premium", label: "Premium"/);
+assert.match(app, /id: "super", label: "Super"/);
+assert.match(app, /id: "ultra", label: "Ultra"/);
 assert.doesNotMatch(app, /Others/);
 assert.doesNotMatch(app, /others/);
 assert.match(app, /切换品牌时回到该模式默认标签/);
@@ -329,19 +330,41 @@ assert.match(app, /product-group-children/);
   sandbox.readStateFromUrl();
   assert.equal(getCurrentSubtype(), "pro_5x");
 
-  // Grok 模式 URL 解析不受影响
-  sandbox.window.location.search = "?mode=grok&type=m3";
+  // Grok 模式五档 URL 解析与旧时长兼容回落
+  sandbox.window.location.search = "?mode=grok&type=free";
   sandbox.readStateFromUrl();
   assert.equal(getCurrentMode(), "grok");
-  assert.equal(getCurrentSubtype(), "m3");
+  assert.equal(getCurrentSubtype(), "free");
 
-  sandbox.window.location.search = "?mode=grok&type=m12";
+  sandbox.window.location.search = "?mode=grok&type=premium";
   sandbox.readStateFromUrl();
-  assert.equal(getCurrentSubtype(), "m12");
+  assert.equal(getCurrentSubtype(), "premium");
 
-  sandbox.window.location.search = "?mode=grok&type=y1";
+  sandbox.window.location.search = "?mode=grok&type=4x";
   sandbox.readStateFromUrl();
-  assert.equal(getCurrentSubtype(), "m1");
+  assert.equal(getCurrentSubtype(), "premium");
+
+  sandbox.window.location.search = "?mode=grok&type=super";
+  sandbox.readStateFromUrl();
+  assert.equal(getCurrentSubtype(), "super");
+
+  sandbox.window.location.search = "?mode=grok&type=15x";
+  sandbox.readStateFromUrl();
+  assert.equal(getCurrentSubtype(), "super");
+
+  sandbox.window.location.search = "?mode=grok&type=ultra";
+  sandbox.readStateFromUrl();
+  assert.equal(getCurrentSubtype(), "ultra");
+
+  sandbox.window.location.search = "?mode=grok&type=heavy";
+  sandbox.readStateFromUrl();
+  assert.equal(getCurrentSubtype(), "ultra");
+
+  for (const legacyGrokType of ["m1", "m3", "m12", "y1"]) {
+    sandbox.window.location.search = `?mode=grok&type=${legacyGrokType}`;
+    sandbox.readStateFromUrl();
+    assert.equal(getCurrentSubtype(), "plus", `Grok 旧参数 ${legacyGrokType} 应回落到 plus`);
+  }
 
   const getIncludeOutOfStock = () => vm.runInContext("includeOutOfStock.checked", sandbox);
   sandbox.window.location.search = "";
@@ -394,14 +417,14 @@ assert.match(app, /product-group-children/);
   assert.equal(getCurrentSubtype(), "plus");
   assert.equal(sandbox.createShareUrl().toString(), "https://codex.jiuge.space/");
 
-  // grok.jiuge.space 默认进 grok/m1，极简 URL 无 mode=
+  // grok.jiuge.space 默认进 grok/plus，极简 URL 无 mode=
   sandbox.window.location.hostname = "grok.jiuge.space";
   sandbox.window.location.origin = "https://grok.jiuge.space";
   sandbox.window.location.href = "https://grok.jiuge.space/";
   sandbox.window.location.search = "";
   sandbox.readStateFromUrl();
   assert.equal(getCurrentMode(), "grok");
-  assert.equal(getCurrentSubtype(), "m1");
+  assert.equal(getCurrentSubtype(), "plus");
   assert.equal(sandbox.createShareUrl().toString(), "https://grok.jiuge.space/");
 
   // 历史带 ?mode= 链接在子域名下自动静默跳转到目标子域并剥离 mode=
@@ -457,6 +480,8 @@ assert.match(recApp, /\.jiuge\.space/);
 assert.match(server, /resolveLegacyModeRedirectUrl/);
 assert.match(server, /renderHtmlForHostMode/);
 assert.match(server, /vary: "Host"/);
+assert.match(server, /grok:\s*\{[\s\S]*defaultSubtype: "plus"[\s\S]*id: "premium", label: "Premium"[\s\S]*id: "super", label: "Super"[\s\S]*id: "ultra", label: "Ultra"/);
+assert.match(styles, /body\[data-mode="grok"\] \.toolbar-row-filters/);
 assert.match(packageJson.scripts.start, /^(?:bun|node) server\.mjs$/);
 assert.match(server, /const PORT = 49173;/);
 assert.match(server, /const ADMIN_PORT = 49174;/);

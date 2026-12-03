@@ -10,6 +10,7 @@ import {
   normalize16688Product,
   normalizeAcgProduct,
   normalizeDujiaoProduct,
+  normalizeDujiaoProducts,
   normalizeLdxpProduct,
   refineCodexPlanSubtype,
   resolveAcgPrice,
@@ -449,31 +450,31 @@ assert.equal(
 );
 assert.equal(
   classifyProduct("Super Grok 7天会员号---带SSO--质保订阅，最长可用15天，稳定供货", "", rules).subtype,
-  "m1",
+  "premium",
 );
 assert.equal(
   classifyProduct("supergrok尝鲜版（7-10天有效期特惠价）", "", rules).subtype,
-  "m1",
+  "premium",
 );
 assert.equal(
-  classifyProduct("Grok Super正规直充卡密（两个月）", "", rules).subtype,
-  "m3",
+  classifyProduct("Grok Super正规直充卡密（两个月）", "Super 正规充值两个月（30刀/月）", rules).subtype,
+  "premium",
 );
 assert.equal(
-  classifyProduct("Grok Super正规直充卡密（两个月）", "", rules).durationLabel,
+  classifyProduct("Grok Super正规直充卡密（两个月）", "Super 正规充值两个月（30刀/月）", rules).durationLabel,
   "3M",
 );
 assert.equal(
   classifyProduct("SuperGrok 一个月成品号", "", rules).subtype,
-  "m1",
+  "premium",
 );
 assert.equal(
   classifyProduct("Grok Super直充卡密（3个月）", "", rules).subtype,
-  "m3",
+  "super",
 );
 assert.equal(
   classifyProduct("super gro 7天账号（账号/密码）只保证上号带会员无售后", "", rules).subtype,
-  "m1",
+  "premium",
 );
 assert.equal(
   classifyProduct("super gro 7天账号（账号/密码）只保证上号带会员无售后", "", rules).durationLabel,
@@ -481,11 +482,11 @@ assert.equal(
 );
 assert.equal(
   classifyProduct("Super gro 账号｜gro高级会员账户｜3个月有效期｜支持查询到期｜85天质保", "", rules).subtype,
-  "m3",
+  "premium",
 );
 assert.equal(
   classifyProduct("【正规实付】Supergro Lite 6个月 质保订阅180天（包含同时长X Premium会员）【官方直充】", "", rules).subtype,
-  "m12",
+  "plus",
 );
 assert.equal(
   classifyProduct("【正规实付】Supergro Lite 6个月 质保订阅180天（包含同时长X Premium会员）【官方直充】", "", rules).durationLabel,
@@ -493,19 +494,19 @@ assert.equal(
 );
 assert.equal(
   classifyProduct("【正规实付】X Premium 6个月 质保订阅180天（包含同时长Supergro Lite会员）【官方直充】", "", rules).subtype,
-  "m12",
+  "plus",
 );
 assert.equal(
   classifyProduct("【成品号】Supergrok 7天成品号【质保订阅5天】grok", "", rules).subtype,
-  "m1",
+  "premium",
 );
 assert.equal(
   classifyProduct("超额版super gro 7天会员账号(150$+500$cli额度，无质保,需要速刷）", "", rules).subtype,
-  "m1",
+  "premium",
 );
 assert.equal(
   classifyProduct("Supergrok Heavy月卡(可直充可成品，质保3天订阅）", "质保3天订阅！！！不质保封号", rules).subtype,
-  "m1",
+  "ultra",
 );
 assert.equal(
   classifyProduct("Super gro heavy 速刷号成品（质保30分钟内首登，大概率活3天！介意不要下单）", "", rules).category,
@@ -513,11 +514,11 @@ assert.equal(
 );
 assert.equal(
   classifyProduct("Super gro heavy 速刷号成品（质保30分钟内首登，大概率活3天！介意不要下单）", "", rules).subtype,
-  "m1",
+  "ultra",
 );
 assert.equal(
   classifyProduct("Super gro heavy 速刷号成品（质保30分钟内首登，大概率活3天！介意不要下单）", "", rules).durationLabel,
-  "1M",
+  null,
 );
 assert.equal(
   classifyProduct("【质保30分钟首登)】Gro Heavy成品号 活2-3天", "", rules).category,
@@ -525,7 +526,7 @@ assert.equal(
 );
 assert.equal(
   classifyProduct("【质保30分钟首登)】Gro Heavy成品号 活2-3天", "", rules).subtype,
-  "m1",
+  "ultra",
 );
 assert.equal(
   classifyProduct("Supergro Heavy 成品！(成品质保订阅24h，不质保封号)", "", rules).category,
@@ -533,27 +534,27 @@ assert.equal(
 );
 assert.equal(
   classifyProduct("Supergro Heavy 成品！(成品质保订阅24h，不质保封号)", "", rules).subtype,
-  "m1",
+  "ultra",
 );
 assert.equal(
   classifyProduct("Supergro Heavy 成品！(成品质保订阅24h，不质保封号)", "", rules).durationLabel,
-  "1M",
+  null,
 );
 assert.equal(
   classifyProduct("Super G r o k Heavy 特殊渠道月卡成品号2（质保首登，首登成功后账号问题不会有任何售后和补偿，现货）", "", rules).subtype,
-  "m1",
+  "ultra",
 );
 assert.equal(
   classifyProduct("Supergr0k Heavy月卡(质保2h内首登）", "", rules).subtype,
-  "m1",
+  "ultra",
 );
 assert.equal(
   classifyProduct("gro-Heavy 1 个月成品 已稳11天｜质保发货10分钟内首登（不接受不要买）散户不建议买！", "", rules).subtype,
-  "m1",
+  "ultra",
 );
 assert.equal(
   classifyProduct("Super gro heavy一年（质保首登，直充质保会员到账）", "Super gro heavy一年官方价值3000美刀/年", rules).subtype,
-  "m12",
+  "ultra",
 );
 assert.equal(
   classifyProduct("Super gro heavy一年（质保首登，直充质保会员到账）", "", rules).durationLabel,
@@ -561,7 +562,7 @@ assert.equal(
 );
 assert.equal(
   classifyProduct("SuperGrok Heavy12个月年卡质保订阅7天，可开发票", "", rules).subtype,
-  "m12",
+  "ultra",
 );
 assert.equal(
   classifyProduct("SuperGrok Heavy12个月年卡质保订阅7天，可开发票", "", rules).durationLabel,
@@ -569,7 +570,7 @@ assert.equal(
 );
 assert.equal(
   classifyProduct("【IOS美区】gro Supergro Heavy 官方充值（月卡） (ID直充)", "", rules).subtype,
-  "m1",
+  "ultra",
 );
 assert.equal(
   classifyProduct("Super gr0k heavy成品（质保一周订阅）", "supergr0k heavy谷歌内购成品 质保1周", rules).category,
@@ -577,11 +578,11 @@ assert.equal(
 );
 assert.equal(
   classifyProduct("Super gr0k heavy成品（质保一周订阅）", "supergr0k heavy谷歌内购成品 质保1周", rules).subtype,
-  "m1",
+  "ultra",
 );
 assert.equal(
   classifyProduct("Super gr0k heavy成品（质保一周订阅）", "supergr0k heavy谷歌内购成品 质保1周", rules).durationLabel,
-  "1M",
+  null,
 );
 assert.equal(
   classifyProduct("X-Twitter Premium+自助卡密（赠送Super Grok）", "", rules).category,
@@ -589,11 +590,7 @@ assert.equal(
 );
 assert.equal(
   classifyProduct("X-Twitter Premium+自助卡密（赠送Super Grok）", "", rules).subtype,
-  "m1",
-);
-assert.equal(
-  classifyProduct("X-Twitter Premium+自助卡密（赠送Super Grok）", "", rules).durationLabel,
-  "1M",
+  "premium",
 );
 assert.equal(
   classifyProduct("绝版 gork super 1年成品，", "一年x会员绑定成品Grok账号", rules).category,
@@ -601,11 +598,108 @@ assert.equal(
 );
 assert.equal(
   classifyProduct("绝版 gork super 1年成品，", "一年x会员绑定成品Grok账号", rules).subtype,
-  "m12",
+  "premium",
 );
 assert.equal(
   classifyProduct("绝版 gork super 1年成品，", "一年x会员绑定成品Grok账号", rules).durationLabel,
   "12M",
+);
+// Grok 新版五档体系（Free / Plus / Premium / Super / Ultra）与防误杀测试
+assert.equal(
+  classifyProduct("Grok·X推特·Cursor 8 美刀三合一订阅 Plus 月卡", "", rules).subtype,
+  "plus",
+);
+assert.equal(
+  classifyProduct("Grok·X·Cursor 三合一订阅 30美刀 Premium 月卡", "", rules).subtype,
+  "premium",
+);
+assert.equal(
+  classifyProduct("Grok·X·Cursor 三合一订阅 100美刀 Super 月卡", "", rules).subtype,
+  "super",
+);
+assert.equal(
+  classifyProduct("Grok·X·Cursor 三合一订阅 200美刀 Ultra 月卡", "", rules).subtype,
+  "ultra",
+);
+assert.equal(
+  classifyProduct("🔥🔥🔥【美区官方充值】 G.rok Plus 8美金套餐 一个月（可开票）", "", rules).subtype,
+  "plus",
+);
+assert.equal(
+  classifyProduct("🔥🔥🔥【美区官方充值】 G.rok Premium 30美金套餐 一个月 需半价资格 质保30天订阅", "", rules).subtype,
+  "premium",
+);
+assert.equal(
+  classifyProduct("🔥🔥🔥【美区官网直充】 G.rok Super 100美金套餐 一个月 质保30天订阅", "", rules).subtype,
+  "super",
+);
+assert.equal(
+  classifyProduct("🔥🔥🔥【美区官方充值】 G.rok Ultra 200美金套餐 一个月 需半价资格号", "", rules).subtype,
+  "ultra",
+);
+assert.equal(
+  classifyProduct("【卡冲官方充值】美区 Gor Ultra CDK", "", rules).subtype,
+  "ultra",
+);
+assert.equal(
+  classifyProduct("美区|卡冲官方充值 Gork Plus CDK", "Cursor 内支持 Claude 模型", rules).subtype,
+  "plus",
+);
+assert.equal(
+  classifyProduct("G2ok旧版 Super充值码30美元一个月的不包含cursor/x premium/ 非全家桶", "", rules).subtype,
+  "premium",
+);
+assert.equal(
+  classifyProduct("Gro* Plus 稳定正规渠道月卡直充服务（不支持Gro* bot，支持Cursor、X，质保订阅）", "", rules).subtype,
+  "plus",
+);
+assert.equal(
+  classifyProduct("Gro_k Plus 1个月 新版 正规美区 质保订阅  bot请换Premium（源头）", "", rules).subtype,
+  "plus",
+);
+assert.equal(
+  classifyProduct("gro Premium=plusX4 13-21天【支持bot,cursor,x】新版3合1，独享成品,接预订", "", rules).subtype,
+  "premium",
+);
+assert.equal(
+  classifyProduct("【官方充值】Grok Super CDK", "正价代充", rules).subtype,
+  "super",
+);
+assert.equal(
+  classifyProduct("【卡冲半价优惠官方充值】美区 Grok SuperCDK", "", rules).subtype,
+  "super",
+);
+assert.equal(
+  classifyProduct("【旧版本】gro-Super  30刀  1个月卡 【30天质保订阅，不质保封号】", "", rules).subtype,
+  "premium",
+);
+assert.equal(
+  classifyProduct("gro AI 长效微软邮箱 账密 SSO 不支持gro build、支持web/console", "", rules).subtype,
+  "free",
+);
+assert.equal(
+  classifyProduct("Gro Bot长效接马【10-30天】【源头美国ATT实卡-100%成功率】【无限接】", "", rules).category,
+  "other",
+);
+assert.equal(
+  classifyProduct("super gro成品号质保30天3人拼车月卡🚗稳定使用成品号🚀", "", rules).category,
+  "other",
+);
+assert.equal(
+  classifyProduct("【质保下单后24H内首登】Muse Ai稳定特殊渠道独享成品号对标Super Gr-ok（310亿 Token）", "", rules).category,
+  "other",
+);
+assert.equal(
+  classifyProduct("Cursor Pro 赠送 Grok", "", rules).category,
+  "other",
+);
+assert.equal(
+  classifyProduct("Grok ulrta 成品账号", "", rules).subtype,
+  "ultra",
+);
+assert.equal(
+  classifyProduct("Grok plus 年费成品账号（官方正规充值）", "", rules).subtype,
+  "plus",
 );
 assert.equal(
   classifyProduct("Super Grok 1.5视频模型平替", "", rules).category,
@@ -1172,15 +1266,15 @@ assert.equal(
 );
 assert.equal(
   classifyProduct("gro Super heavy速刷成品号|无质保 一个月(源头)【安卓IOS通用】无bot", "", rules).subtype,
-  "m1",
+  "ultra",
 );
 assert.equal(
   classifyProduct("Super gro heavy成品30天订阅质保，不质保封号", "", rules).subtype,
-  "m1",
+  "ultra",
 );
 assert.equal(
   classifyProduct("Supergro Heavy月卡谷歌内购成品号，质保订阅24小时，可开发票", "", rules).subtype,
-  "m1",
+  "ultra",
 );
 assert.equal(
   classifyProduct("【直充】X-Premium+Super gro一个月自助直充卡密【质保一个月】", "", rules).category,
@@ -1188,15 +1282,15 @@ assert.equal(
 );
 assert.equal(
   classifyProduct("【直充】X-Premium+Super gro一个月自助直充卡密【质保一个月】", "", rules).subtype,
-  "m1",
+  "premium",
 );
 assert.equal(
   classifyProduct("Super G r o k Heavy 特殊渠道月卡成品号2（质保首登，首登成功后账号问题不会有任何售后和补偿，现货）", "", rules).subtype,
-  "m1",
+  "ultra",
 );
 assert.equal(
   classifyProduct("Supergr0k Heavy月卡(质保2h内首登）", "", rules).subtype,
-  "m1",
+  "ultra",
 );
 assert.equal(
   classifyProduct("gro普号（新号）", "", rules).subtype,
@@ -1974,6 +2068,47 @@ assert.equal(
   classifyProduct("接马手机卡 用到倒闭 可接codex google claude 各种", "", rules).category,
   "sms",
 );
+
+// 11.7 Grok 五档价格下限与 Dujiao 多规格 SKU 拆分测试
+assert.equal(isBlockedPrice(10, "grok", "plus", rules), true);
+assert.equal(isBlockedPrice(31.97, "grok", "plus", rules), false);
+assert.equal(isBlockedPrice(20, "grok", "premium", rules), true);
+assert.equal(isBlockedPrice(33, "grok", "premium", rules), false);
+assert.equal(isBlockedPrice(150, "grok", "super", rules), true);
+assert.equal(isBlockedPrice(350, "grok", "super", rules), false);
+assert.equal(isBlockedPrice(250, "grok", "ultra", rules), true);
+assert.equal(isBlockedPrice(500, "grok", "ultra", rules), false);
+assert.equal(isBlockedPrice(0.02, "grok", "free", rules), false);
+
+{
+  const nexakeyGrok = {
+    id: 39,
+    slug: "grokplus",
+    title: { "zh-CN": "Grok + Cursor + X Premium" },
+    description: { "zh-CN": "月付。四个档：Plus ¥58；Premium ¥210；Super ¥690；Ultra ¥1350。" },
+    price_amount: "58.00",
+    skus: [
+      { id: 53, sku_code: "PLUS", spec_values: { "zh-CN": "Plus" }, price_amount: "58.00", auto_stock_available: 2, is_active: true },
+      { id: 58, sku_code: "PREMIUMFULL", spec_values: { "zh-CN": "Premium 全价" }, price_amount: "210.00", auto_stock_available: 10, is_active: true },
+      { id: 59, sku_code: "SUPERFULL", spec_values: { "zh-CN": "Super 全价" }, price_amount: "690.00", auto_stock_available: 9, is_active: true },
+      { id: 60, sku_code: "ULTRAFULL", spec_values: { "zh-CN": "Ultra 全价" }, price_amount: "1350.00", auto_stock_available: 10, is_active: true },
+    ],
+  };
+  const items = normalizeDujiaoProducts(
+    nexakeyGrok,
+    { id: "dujiao-nexakey", name: "NexaKey", adapter: "dujiao", url: "https://kelaode.vip" },
+    rules,
+  );
+  assert.deepEqual(
+    items.map((item) => [item.subtype, item.price, item.stockStatus, item.url]),
+    [
+      ["plus", 58, "low_stock", "https://kelaode.vip/products/grokplus"],
+      ["premium", 210, "in_stock", "https://kelaode.vip/products/grokplus"],
+      ["super", 690, "in_stock", "https://kelaode.vip/products/grokplus"],
+      ["ultra", 1350, "in_stock", "https://kelaode.vip/products/grokplus"],
+    ],
+  );
+}
 
 
 

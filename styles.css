@@ -1345,9 +1345,10 @@ input {
   }
 
   .subtype-button {
-    flex: 1 1 0;
+    flex: 1 1 auto;
     min-width: 0;
     padding: 0 6px;
+    white-space: nowrap;
   }
 
   .brand-kicker .mode-group {
@@ -1485,6 +1486,16 @@ input {
 
   .stock-watch-actions {
     justify-content: start;
+  }
+}
+
+@media (max-width: 520px) {
+  body[data-mode="grok"] .toolbar-row-filters {
+    grid-template-columns: 1fr;
+  }
+
+  body[data-mode="grok"] .filter-actions {
+    justify-self: end;
   }
 }
 

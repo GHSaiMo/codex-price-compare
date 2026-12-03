@@ -73,18 +73,26 @@ const modeConfigs = {
     id: "grok",
     label: "Grok",
     title: "Grok 比价",
-    defaultSubtype: "m1",
+    defaultSubtype: "plus",
     subtypes: [
       { id: "free", label: "Free" },
-      { id: "m1", label: "1M" },
-      { id: "m3", label: "3M" },
-      { id: "m12", label: "12M" },
+      { id: "plus", label: "Plus" },
+      { id: "premium", label: "Premium" },
+      { id: "super", label: "Super" },
+      { id: "ultra", label: "Ultra" },
     ],
   },
 };
 const subtypeValuesFromUrl = new Map([
   ["free", "free"],
   ["plus", "plus"],
+  ["premium", "premium"],
+  ["4x", "premium"],
+  ["super", "super"],
+  ["15x", "super"],
+  ["ultra", "ultra"],
+  ["heavy", "ultra"],
+  ["50x", "ultra"],
   ["go", "free"],
   ["trial", "plus"],
   ["plus_trial", "plus"],
@@ -148,6 +156,10 @@ const subtypeToUrlValue = new Map([
   ["family", "family"],
   ["ultra_5x", "5x"],
   ["ultra_20x", "20x"],
+  ["plus", "plus"],
+  ["premium", "premium"],
+  ["super", "super"],
+  ["ultra", "ultra"],
 ]);
 const urlStateKeys = {
   mode: "mode",
@@ -229,6 +241,9 @@ function canonicalSubtype(item) {
   if (item?.subtype === "go") return "free";
   if (item?.brand === "gemini" || item?.category === "gemini") {
     if (["m1", "m3", "m6", "m12", "m18", "m24"].includes(item?.subtype)) return "pro";
+  }
+  if (item?.brand === "grok" || item?.category === "grok") {
+    if (["m1", "m3", "m12"].includes(item?.subtype)) return "plus";
   }
   return item?.subtype;
 }
@@ -678,6 +693,16 @@ function readStateFromUrl() {
       subtype = "ultra_20x";
     } else if (subtype === "family") {
       subtype = "family";
+    }
+  } else if (currentMode === "grok") {
+    if (["m1", "m3", "m12"].includes(subtype)) {
+      subtype = "plus";
+    } else if (rawSubtypeParam === "4x") {
+      subtype = "premium";
+    } else if (rawSubtypeParam === "15x") {
+      subtype = "super";
+    } else if (rawSubtypeParam === "50x" || rawSubtypeParam === "heavy") {
+      subtype = "ultra";
     }
   }
 
@@ -1182,7 +1207,7 @@ function setMode(mode, { animate = true } = {}) {
     return;
   }
   currentMode = mode;
-  // 切换品牌时回到该模式默认标签，例如 Grok 默认 1M。
+  // 切换品牌时回到该模式默认标签，例如 Grok 默认 Plus。
   currentSubtype = currentModeConfig().defaultSubtype;
   syncModeButtons();
   syncModeChrome();

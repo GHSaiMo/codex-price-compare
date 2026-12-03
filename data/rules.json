@@ -77,21 +77,22 @@
     },
     "grok": {
       "free": [],
-      "m1": [
-        {
-          "title": "Grok ulrta 成品账号",
-          "reason": "Grok Ultra成品号(1M)",
-          "durationDays": 30,
-          "durationLabel": "1M"
-        }
-      ],
-      "m3": [],
-      "m12": [
+      "plus": [
         {
           "title": "Grok plus 年费成品账号（官方正规充值）",
           "reason": "Grok Plus年费成品账号(12M)",
           "durationDays": 365,
           "durationLabel": "12M"
+        }
+      ],
+      "premium": [],
+      "super": [],
+      "ultra": [
+        {
+          "title": "Grok ulrta 成品账号",
+          "reason": "Grok Ultra成品号(1M)",
+          "durationDays": 30,
+          "durationLabel": "1M"
         }
       ]
     },
@@ -152,9 +153,10 @@
   ],
   "grokSubtypes": [
     "free",
-    "m1",
-    "m3",
-    "m12"
+    "plus",
+    "premium",
+    "super",
+    "ultra"
   ],
   "smsSubtype": "codex_sms",
   "smsServiceTerms": [
@@ -363,8 +365,20 @@
     "grok",
     "gork",
     "gr0k",
+    "g2ok",
+    "grk",
+    "grook",
     "g rok",
     "g r o k",
+    "g.rok",
+    "g-rok",
+    "gro.k",
+    "gro_k",
+    "gro-k",
+    "gro/k",
+    "gro(k)",
+    "gro*",
+    "gor",
     "supergrok",
     "super grok",
     "supergrok heavy",
@@ -385,11 +399,16 @@
     "heavy",
     "gro",
     "xai",
-    "x.ai"
+    "x.ai",
+    "spacexai",
+    "格洛克"
   ],
   "grokPaidTerms": [
     "heavy",
     "hevey",
+    "ultra",
+    "ulltra",
+    "ulrta",
     "supergrok",
     "super grok",
     "supergrok heavy",
@@ -415,13 +434,30 @@
     "super grok plus",
     "grok plus",
     "gro plus",
+    "premium",
+    "permium",
+    "plus",
+    "8刀",
+    "8$",
+    "$8",
     "30刀",
+    "30$",
     "$30",
     "100美金",
+    "100刀",
+    "100$",
+    "$100",
+    "200美金",
+    "200刀",
+    "200$",
+    "$200",
     "300美金",
     "300刀",
     "3600美金",
-    "3000美刀"
+    "3000美刀",
+    "4x",
+    "15x",
+    "50x"
   ],
   "grokExclusionTerms": [
     "x premium",
@@ -443,6 +479,8 @@
     "dreamina",
     "即梦",
     "替代gro",
+    "对标gro",
+    "对标super",
     "平替",
     "muse ai",
     "muse-ai",

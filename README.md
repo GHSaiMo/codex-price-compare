@@ -19,7 +19,7 @@
 - **三品牌独立子域名入口（共享底层页面，顺序统一为 Gemini / Codex / Grok）**：
   - **Gemini**（`gemini.jiuge.space`）：支持 Gmail、Pro（默认聚焦）、拼车、5x、20x 分类。
   - **Codex**（`codex.jiuge.space`）：支持 Free、Plus（默认聚焦）、5x、20x、SMS 分类。
-  - **Grok**（`grok.jiuge.space`）：支持 Free、1M（默认聚焦）、3M、12M 分类。
+  - **Grok**（`grok.jiuge.space`）：支持 Free、Plus（默认聚焦）、Premium、Super、Ultra 分类。
 - **便捷筛选与排序**：支持关键词搜索、店铺筛选、价格升降序切换及“包含缺货”开关。
 - **同款聚合对比**：同款商品折叠展示，并标识多店铺低价与库存。
 - **后台管理与监控**：

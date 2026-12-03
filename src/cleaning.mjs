@@ -56,13 +56,23 @@ function includesNormalizedTerm(normalizedHaystack, term) {
   if (normalizedTerm === "gro") {
     return /(^|[^a-z0-9])gro(?=[^a-z]|$)/.test(normalizedHaystack);
   }
+  // gor 仅在紧跟 Grok 套餐/业务词时命中，避免 category / algorithm 等普通英文误伤。
+  if (normalizedTerm === "gor") {
+    return /(^|[^a-z0-9])gor(?=\s*(?:plus|premium|permium|super|ultra|ulltra|ulrta|heavy|hevey|free|普号|白号|bot|build|cdk|月卡|充值|代充))/.test(normalizedHaystack);
+  }
   // grok / gork / gr0k 限制边界，保留 grok4.5 这类标题与错拼别名。
   if (normalizedTerm === "grok" || normalizedTerm === "gork" || normalizedTerm === "gr0k") {
     return /(^|[^a-z0-9])(grok|gork|gr0k)/.test(normalizedHaystack);
   }
-  // 规避变体：G rok / G r o k / g r 0 k 等带空格拼写
+  if (normalizedTerm === "g2ok" || normalizedTerm === "grook" || normalizedTerm === "grk") {
+    return new RegExp(`(^|[^a-z0-9])${normalizedTerm}(?=$|[^a-z0-9]|\\d)`).test(normalizedHaystack);
+  }
+  if (normalizedTerm === "xai") {
+    return /(^|[^a-z0-9])xai(?=$|[^a-z0-9])/.test(normalizedHaystack);
+  }
+  // 规避变体：G rok / G r o k / g r 0 k / g.rok / g.r.o.k 等带空格或符号拼写
   if (normalizedTerm === "g rok" || normalizedTerm === "g r o k") {
-    return /(^|[^a-z0-9])g\s+r\s*[o0]\s*k(?=$|[^a-z0-9]|\d)/.test(normalizedHaystack);
+    return /(^|[^a-z0-9])g[\s._/-]+r[\s._/-]*[o02][\s._/-]*(?:k|\(k\)|\*)(?=$|[^a-z0-9]|\d)/.test(normalizedHaystack);
   }
   // muse 限制右侧边界不能直接接英文字母，避免 museum / amused 等误伤，但允许 Muse0-30亿 等数字后缀
   if (normalizedTerm === "muse") {
@@ -305,6 +315,10 @@ const DEFAULT_PRICE_FLOORS = {
   "codex:pro_20x": 100,
   "gemini:ultra_5x": 150,
   "gemini:ultra_20x": 200,
+  "grok:plus": 15,
+  "grok:premium": 25,
+  "grok:super": 200,
+  "grok:ultra": 300,
 };
 
 export function isBlockedPrice(price, category, subtype, rules = {}) {
@@ -498,13 +512,37 @@ function matchGrokDuration(text, durationTerms = {}) {
   return { subtype: "others", durationDays: null, durationLabel: "Others", matches: [] };
 }
 
+function stripGrokTierNoiseContext(text) {
+  return String(text || "")
+    .replace(/(?:x\s*[-·/／]?\s*twitter|twitter|x)\s*[-·/／]?\s*premium\+?/gi, " ")
+    .replace(/(?:需要|要|用|带|含)?\s*(?:(?:grok|gork|gr0k|g2ok|gro[._/*-]?k?)\s*)?bot\s*(?:请|需)?\s*(?:换|选|拍|购|看|升|升级|转)\s*(?:plus|premium|permium|super|ultra)/gi, " ")
+    .replace(/(?:可|自行|自己|如需|支持|适合|用来|用于|专门)\s*(?:用来)?\s*(?:升级|开通|开|充值)\s*(?:(?:grok|gork|gr0k|g2ok|gro[._/*-]?k?)\s*)?(?:plus|premium|permium|super|ultra|会员)/gi, " ")
+    .replace(/(?:非|不是|并非|不含|不包含|不带|不支持|没有|无)\s*[-_]?\s*(?:plus|premium|permium|super|ultra|heavy|会员)/gi, " ")
+    .replace(/(?:仅限|只限|需要|需|必须|只充|只能充值|适用于?)\s*free\s*(?:账号|帐号|号|状态)/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function isGrokSharedTitle(titleOnly) {
+  const cleaned = String(titleOnly || "").replace(/(?:非|不是|并非|不含|无需|拒绝)\s*(?:拼车|合租|共享)/gi, " ");
+  return /拼车|拼团|合租|车位|多人共享|共享号|共享账号|共享帐号/i.test(cleaned);
+}
+
 function classifyGrokProduct(titleText, descriptionText, rules) {
   const titleOnly = titleText.toLowerCase();
   const combined = `${titleText} ${descriptionText}`.toLowerCase();
-  const exclusionMatches = matchedTerms(combined, rules.grokExclusionTerms || [])
+
+  // 标题未出现 Grok 锚点时直接忽略，避免描述里的 xgrok 域名等误归类。
+  const anchorMatches = matchedTerms(titleOnly, rules.grokAnchorTerms || []);
+  if (anchorMatches.length === 0) {
+    return buildResult("other", "unknown", 0, [], []);
+  }
+
+  // 排除词仅校验标题，防止商品详情页提及 Cursor 支持 Claude 或他牌提示导致误杀。
+  const exclusionMatches = matchedTerms(titleOnly, rules.grokExclusionTerms || [])
     .filter((term) => {
       if (term === "x premium" || term === "twitter premium") {
-        return matchedTerms(titleOnly, rules.grokAnchorTerms || []).length === 0;
+        return anchorMatches.length === 0;
       }
       return true;
     });
@@ -518,97 +556,56 @@ function classifyGrokProduct(titleText, descriptionText, rules) {
     );
   }
 
-  // 标题未出现 Grok 锚点时直接忽略，避免描述里的 xgrok 域名等误归类。
-  const anchorMatches = matchedTerms(titleOnly, rules.grokAnchorTerms || []);
-  if (anchorMatches.length === 0) {
-    return buildResult("other", "unknown", 0, [], []);
+  if (/对标\s*(?:super\s*)?g[\s._/-]*r/i.test(titleOnly)) {
+    return buildResult("other", "unknown", 0, [], ["命中Grok对标平替排除规则"]);
+  }
+
+  // 排除 Grok / Grok Bot 接码与短信验证服务
+  const hasGrokSmsService = (
+    /(?:短效|长效|单次|\d+次|一次)?接\s*[-_]?\s*(?:码|马|吗|🐴|🐎)|短信接\s*[-_]?\s*(?:码|马|吗|🐴|🐎)|短信验证|手机验证|号码租用|获取验证码|短效验证码|收码/i.test(titleOnly)
+    && !/(?:已|未|没|免|无需)接\s*[-_]?\s*(?:码|马|🐴|🐎)/.test(titleOnly)
+  );
+  if (hasGrokSmsService) {
+    return buildResult("other", "unknown", 0, [], ["命中Grok接码服务排除规则"]);
+  }
+
+  // 排除多人拼车/合租共享号，保持五档独享/直充比价纯净
+  if (isGrokSharedTitle(titleOnly)) {
+    return buildResult("other", "unknown", 0, [], ["命中Grok拼车/共享号排除规则"]);
   }
 
   const cleanedTitleForNoise = stripGrokWarrantyNoiseText(stripNoiseDurationText(titleOnly, rules.grokNoiseDurationTerms || []));
   const cleanedCombinedForNoise = stripGrokWarrantyNoiseText(stripNoiseDurationText(combined, rules.grokNoiseDurationTerms || []));
 
-  const freeMatches = matchedTerms(cleanedTitleForNoise, rules.grokFreeTerms || []);
-  const paidMatches = matchedTerms(titleOnly, rules.grokPaidTerms || []);
-
   const titleDuration = matchGrokDuration(cleanedTitleForNoise, rules.grokDurationTerms || {});
   const combinedDuration = matchGrokDuration(cleanedCombinedForNoise, rules.grokDurationTerms || {});
-
   const explicitDuration = ["m1", "m3", "m12"].includes(titleDuration.subtype)
     ? titleDuration
     : (["m1", "m3", "m12"].includes(combinedDuration.subtype) ? combinedDuration : null);
 
-  // 1. 如果是明确的付费 Grok（命中 heavy / supergrok 等付费词），或者具有付费时长 (m12, m3, m1) 且无明确普号词
-  const isPaidGrok = paidMatches.length > 0 || (explicitDuration !== null && freeMatches.length === 0);
-  if (isPaidGrok) {
-    // 若无明确时长，付费 Grok 默认按 1M 处理
-    const finalDuration = explicitDuration || {
-      subtype: "m1",
-      durationDays: 30,
-      durationLabel: "1M",
-      matches: paidMatches.length > 0 ? [`默认1M(${paidMatches[0]})`] : ["默认1M"],
-    };
+  const baseDurationExtra = {
+    durationDays: explicitDuration?.durationDays ?? null,
+    durationLabel: explicitDuration?.durationLabel ?? null,
+  };
+  const anchorReasons = anchorMatches.slice(0, 2).map((term) => `命中Grok锚点词: ${term}`);
 
-    const reasons = [
-      ...anchorMatches.slice(0, 2).map((term) => `命中Grok锚点词: ${term}`),
-    ];
-    if (paidMatches.length > 0) {
-      reasons.push(...paidMatches.slice(0, 2).map((term) => `命中付费特征: ${term}`));
-    }
-    if (explicitDuration) {
-      reasons.push(...explicitDuration.matches.slice(0, 2).map((term) => `命中时长: ${term}`));
-    } else {
-      reasons.push("未指定时长默认1M");
-    }
+  const cleanedForTier = stripGrokTierNoiseContext(cleanedTitleForNoise);
+  const descLower = String(descriptionText || "").toLowerCase();
 
-    return buildResult(
-      "grok",
-      finalDuration.subtype,
-      0.9,
-      ["grok", finalDuration.subtype],
-      reasons,
-      {
-        durationDays: finalDuration.durationDays,
-        durationLabel: finalDuration.durationLabel,
-      },
-    );
-  }
-
-  // 2. 如果包含短效/体验词（如 7天、尝鲜、7-10天），且非明确付费 Grok，归入 free 并标注对应天数
-  const isTrial = (freeMatches.some((term) => /7天|七天|10天|15天|尝鲜|试玩|试用|体验|日抛/.test(term)) ||
-                  (titleDuration.subtype === "others" && titleDuration.durationDays && titleDuration.durationDays <= 15)) &&
-                  !explicitDuration;
-
-  if (isTrial) {
-    const trialDuration = (titleDuration.durationDays && titleDuration.durationDays <= 15)
-      ? titleDuration
-      : { durationDays: 7, durationLabel: "7D", matches: freeMatches };
+  // 1. 明确 Free / 普号 / 白号（无会员普通号、Build 普号）
+  const hasExplicitFreeNoun = /普号|普通号|普通账号|普通帐号|白号|无会员|没有会员|福利号|体验号|(?:^|[^a-z0-9])free(?=$|[^a-z0-9])|(?:\bbuild\s*号)/i.test(cleanedForTier);
+  if (hasExplicitFreeNoun) {
+    const freeMatches = matchedTerms(cleanedForTier, rules.grokFreeTerms || []);
     return buildResult(
       "grok",
       "free",
-      0.9,
+      0.92,
       ["grok", "free"],
       [
-        ...anchorMatches.slice(0, 2).map((term) => `命中Grok锚点词: ${term}`),
-        ...freeMatches.slice(0, 2).map((term) => `命中体验词: ${term}`),
-      ],
-      {
-        durationDays: trialDuration.durationDays,
-        durationLabel: trialDuration.durationLabel || "7D",
-      },
-    );
-  }
-
-  // 3. 普号 / Free 号
-  if (freeMatches.length > 0 || titleDuration.subtype === "others") {
-    const freeDurationMatches = freeMatches.length > 0 ? freeMatches : titleDuration.matches;
-    return buildResult(
-      "grok",
-      "free",
-      freeMatches.length > 0 ? 0.9 : 0.75,
-      ["grok", "free"],
-      [
-        ...anchorMatches.slice(0, 2).map((term) => `命中Grok锚点词: ${term}`),
-        ...freeDurationMatches.slice(0, 2).map((term) => `命中Free词: ${term}`),
+        ...anchorReasons,
+        ...(freeMatches.length > 0
+          ? freeMatches.slice(0, 2).map((term) => `命中Free词: ${term}`)
+          : ["命中Grok普号/白号特征"]),
       ],
       {
         durationDays: null,
@@ -617,18 +614,75 @@ function classifyGrokProduct(titleText, descriptionText, rules) {
     );
   }
 
-  // 4. 兜底 Free
-  return buildResult(
-    "grok",
-    "free",
-    0.75,
-    ["grok", "free"],
-    anchorMatches.slice(0, 2).map((term) => `命中Grok锚点词: ${term}`),
-    {
-      durationDays: null,
-      durationLabel: "Free",
-    },
-  );
+  // 2. Ultra（$200/月 · 50x · 原 Heavy）
+  const hasUltraTier = /ultra|ulltra|ulrta|heavy|hevey|(?:^|[^a-z0-9])50\s*[x×倍](?=$|[^a-z0-9])|(?:^|[^a-z0-9])(?:\$\s*(?:200|300)|(?:200|300|3000|3600)\s*(?:\$|刀|美金|美元|美刀))(?=$|[^a-z0-9])/i.test(cleanedForTier);
+  if (hasUltraTier) {
+    const reasons = [...anchorReasons, "命中Grok Ultra(50x/原Heavy)档位特征"];
+    if (explicitDuration?.matches?.length) reasons.push(`命中时长: ${explicitDuration.matches[0]}`);
+    return buildResult("grok", "ultra", 0.94, ["grok", "ultra"], reasons, baseDurationExtra);
+  }
+
+  // 3. 明确新版 Super（$100/月 · 15x）
+  const hasExplicitSuperTier = /(?:^|[^a-z0-9])15\s*[x×倍](?=$|[^a-z0-9])|(?:^|[^a-z0-9])(?:\$\s*100|100\s*(?:\$|刀|美金|美元|美刀))(?=$|[^a-z0-9])/i.test(cleanedForTier);
+  if (hasExplicitSuperTier) {
+    const reasons = [...anchorReasons, "命中Grok Super(15x/$100)档位特征"];
+    if (explicitDuration?.matches?.length) reasons.push(`命中时长: ${explicitDuration.matches[0]}`);
+    return buildResult("grok", "super", 0.94, ["grok", "super"], reasons, baseDurationExtra);
+  }
+
+  // 4. 明确 Premium（$30/月 · 4x · 含旧版 $30 SuperGrok）
+  const hasExplicitPremiumTier = /premium|permium|(?:^|[^a-z0-9]|plus)4\s*[x×倍](?=$|[^a-z0-9])|plus\s*[x×]\s*4|(?:^|[^a-z0-9])(?:\$\s*30|30\s*(?:\$|刀|美金|美元|美刀))(?=$|[^a-z0-9])/i.test(cleanedForTier);
+  if (hasExplicitPremiumTier) {
+    const reasons = [...anchorReasons, "命中Grok Premium(4x/$30)档位特征"];
+    if (explicitDuration?.matches?.length) reasons.push(`命中时长: ${explicitDuration.matches[0]}`);
+    return buildResult("grok", "premium", 0.94, ["grok", "premium"], reasons, baseDurationExtra);
+  }
+
+  // 5. 明确 Plus（$8/月 · 1x · 含旧版 Lite）
+  const hasExplicitPlusTier = /(?:^|[^a-z0-9]|grok|gork|gr0k|g2ok|grook|grk|gro)plus(?=$|[^a-z0-9]|\d)|(?:^|[^a-z0-9])(?:puls|lite)(?=$|[^a-z0-9])|(?:^|[^a-z0-9])(?:\$\s*8|8\s*(?:\$|刀|美金|美元|美刀))(?=$|[^a-z0-9])/i.test(cleanedForTier);
+  if (hasExplicitPlusTier) {
+    const reasons = [...anchorReasons, "命中Grok Plus($8)档位特征"];
+    if (explicitDuration?.matches?.length) reasons.push(`命中时长: ${explicitDuration.matches[0]}`);
+    return buildResult("grok", "plus", 0.94, ["grok", "plus"], reasons, baseDurationExtra);
+  }
+
+  // 6. 仅出现 Super / SuperGrok 时：区分新版 $100 Super 与旧版 $30 SuperGrok（归入 Premium）
+  if (/super/i.test(cleanedForTier)) {
+    const descHasNewSuper = /(?:^|[^a-z0-9])15\s*[x×倍](?=$|[^a-z0-9])|(?:^|[^a-z0-9])(?:\$\s*100|100\s*(?:\$|刀|美金|美元|美刀))(?=$|[^a-z0-9])|1080p/i.test(descLower);
+    const hasLegacy30Super = /旧版|老版|老\s*super|绝版/i.test(`${cleanedForTier} ${descLower}`)
+      || /(?:^|[^a-z0-9])(?:\$\s*30|30\s*(?:\$|刀|美金|美元|美刀))(?=$|[^a-z0-9])|(?:^|[^a-z0-9])4\s*[x×倍](?=$|[^a-z0-9])/i.test(descLower);
+    const isLegacySuperPrefix = /super\s*g[\s._/-]*r/i.test(cleanedForTier);
+    const hasNewBundleSignal = /新版|多合一|三合一|四合一|the x subscription/i.test(`${cleanedForTier} ${descLower}`);
+
+    if (descHasNewSuper || (!hasLegacy30Super && (!isLegacySuperPrefix || hasNewBundleSignal))) {
+      const reasons = [...anchorReasons, "命中Grok Super档位特征"];
+      if (explicitDuration?.matches?.length) reasons.push(`命中时长: ${explicitDuration.matches[0]}`);
+      return buildResult("grok", "super", 0.9, ["grok", "super"], reasons, baseDurationExtra);
+    }
+
+    const reasons = [...anchorReasons, "命中旧版SuperGrok(对应Premium)特征"];
+    if (explicitDuration?.matches?.length) reasons.push(`命中时长: ${explicitDuration.matches[0]}`);
+    return buildResult("grok", "premium", 0.88, ["grok", "premium"], reasons, baseDurationExtra);
+  }
+
+  // 7. 普号交付格式兜底（如“gro AI 长效微软邮箱 账密 SSO”，且无付费订阅/代充词）
+  const hasPaidSignal = /cdk|代充|直充|官充|官方充值|卡付|卡充|月卡|季卡|年卡|订阅|会员/i.test(cleanedForTier);
+  const hasFreeAccountFormat = /build|sso|账密|帐密|微软邮箱|域名邮箱|rt格式|sub2api|console|福利|体验/i.test(cleanedForTier);
+  if (!hasPaidSignal && hasFreeAccountFormat) {
+    return buildResult(
+      "grok",
+      "free",
+      0.85,
+      ["grok", "free"],
+      [...anchorReasons, "命中Grok普号交付格式特征"],
+      {
+        durationDays: null,
+        durationLabel: "Free",
+      },
+    );
+  }
+
+  return buildResult("other", "unknown", 0, [], ["未匹配到Grok有效档位特征，丢弃"]);
 }
 
 function stripGeminiWarrantyNoiseText(text) {
@@ -960,7 +1014,7 @@ export function isPureGmailProduct(titleText, descriptionText = "") {
   }
 
   // 3. Grok 排除
-  if (/(?:^|[^a-z0-9])(grok|gork|gr0k|supergrok)(?=$|[^a-z0-9]|\d)/i.test(lower)) {
+  if (/(?:^|[^a-z0-9])(grok|gork|gr0k|g2ok|grook|supergrok|g[\s._/-]*r[\s._/-]*[o02][\s._/-]*(?:k|\*)|spacexai)(?=$|[^a-z0-9]|\d)/i.test(lower)) {
     return false;
   }
 
@@ -1232,7 +1286,8 @@ export function matchManualOverride(title, rules = {}, context = {}, precomputed
               else if (subtype === "m12") { durationDays = 365; durationLabel = "12M"; }
               else if (subtype === "m24" || subtype === "m18") { durationDays = 730; durationLabel = "24M"; }
             } else if (category === "grok") {
-              if (subtype === "m1") { durationDays = 30; durationLabel = "1M"; }
+              if (subtype === "free") { durationDays = null; durationLabel = "Free"; }
+              else if (subtype === "m1") { durationDays = 30; durationLabel = "1M"; }
               else if (subtype === "m3") { durationDays = 90; durationLabel = "3M"; }
               else if (subtype === "m12") { durationDays = 365; durationLabel = "12M"; }
             }
@@ -1267,7 +1322,16 @@ export function classifyProduct(title, description = "", rules = {}, context = {
   }
 
   const titleOnly = titleText.toLowerCase();
-  const titleExclusionMatches = matchedTerms(titleOnly, rules.titleExclusionTerms || []);
+  // Grok / Gemini 只看标题锚点，防止描述链接/域名把无关商品拉进分类。
+  const hasGrokAnchor = hasAnyNormalizedTerm(titleOnly, rules.grokAnchorTerms || []);
+  const hasGeminiAnchor = hasAnyNormalizedTerm(titleOnly, rules.geminiAnchorTerms || []);
+  // Grok 新版官方套餐为 Grok + X + Cursor 多合一订阅，标题同时含 Grok 锚点且不以 Cursor 开头时豁免 cursor 标题排除词。
+  const allowGrokCursorBundle = hasGrokAnchor && !/^\s*[【\[(（🔥\s]*cursor\b/i.test(titleOnly);
+  const rawTitleExclusionMatches = matchedTerms(titleOnly, rules.titleExclusionTerms || []);
+  const cursorExemptedForGrok = allowGrokCursorBundle && rawTitleExclusionMatches.includes("cursor");
+  const titleExclusionMatches = cursorExemptedForGrok
+    ? rawTitleExclusionMatches.filter((term) => term !== "cursor")
+    : rawTitleExclusionMatches;
   if (titleExclusionMatches.length > 0) {
     return buildResult(
       "other",
@@ -1312,14 +1376,10 @@ export function classifyProduct(title, description = "", rules = {}, context = {
     return codexAnchorMatches;
   };
 
-  // Grok / Gemini 只看标题锚点，防止描述链接/域名把无关商品拉进分类。
-  const hasGrokAnchor = hasAnyNormalizedTerm(titleOnly, rules.grokAnchorTerms || []);
-  const hasGeminiAnchor = hasAnyNormalizedTerm(titleOnly, rules.geminiAnchorTerms || []);
-
   if (hasGrokAnchor) {
     const grokResult = classifyGrokProduct(titleText, descriptionText, rules);
     if (grokResult.category !== "other") return grokResult;
-    if (getCodexAnchors().length === 0 && !hasGeminiAnchor) return grokResult;
+    if (cursorExemptedForGrok || (getCodexAnchors().length === 0 && !hasGeminiAnchor)) return grokResult;
   }
 
   if (hasGeminiAnchor) {
@@ -1464,6 +1524,49 @@ export function normalizeDujiaoProduct(raw, source, rules) {
       category: textOf(raw.category?.name || raw.category_label || raw.category),
     },
   });
+}
+
+export function normalizeDujiaoProducts(raw, source, rules) {
+  const activeSkus = Array.isArray(raw?.skus)
+    ? raw.skus.filter((sku) => sku && sku.is_active !== false)
+    : [];
+  if (activeSkus.length > 1) {
+    const baseTitle = textOf(raw.title || raw.name);
+    const baseTitleLower = stripHtml(baseTitle).toLowerCase();
+    if (hasAnyNormalizedTerm(baseTitleLower, rules?.grokAnchorTerms || [])) {
+      const skuItems = activeSkus
+        .map((sku) => {
+          const specLabel = textOf(sku.spec_values) || sku.sku_code || String(sku.id || "");
+          const skuCode = sku.sku_code || sku.id || specLabel;
+          const hasAuto = sku.auto_stock_available != null && Number.isFinite(Number(sku.auto_stock_available));
+          const hasManual = sku.manual_stock_total != null && Number.isFinite(Number(sku.manual_stock_total));
+          const autoStock = hasAuto ? Math.max(0, Number(sku.auto_stock_available)) : 0;
+          const manualStock = hasManual ? Math.max(0, Number(sku.manual_stock_total) - Number(sku.manual_stock_sold || 0)) : 0;
+          const stockKnown = hasAuto || hasManual;
+          const skuStock = autoStock + manualStock;
+          const skuRaw = {
+            ...raw,
+            id: `${raw.id || raw.slug}:${skuCode}`,
+            slug: raw.slug || raw.id,
+            title: specLabel ? `${baseTitle} (${specLabel})` : baseTitle,
+            content: "",
+            price_amount: sku.price_amount ?? raw.price_amount ?? raw.price,
+            stock: stockKnown ? skuStock : undefined,
+            is_sold_out: stockKnown ? skuStock <= 0 : raw.is_sold_out,
+            stock_status: stockKnown ? (skuStock <= 0 ? "out_of_stock" : skuStock <= 5 ? "low_stock" : "in_stock") : raw.stock_status,
+          };
+          return normalizeDujiaoProduct(skuRaw, source, rules);
+        })
+        .filter(Boolean);
+      const distinctGrokSubtypes = new Set(skuItems.filter((item) => item.category === "grok").map((item) => item.subtype));
+      if (distinctGrokSubtypes.size > 1) {
+        return skuItems;
+      }
+    }
+  }
+
+  const single = normalizeDujiaoProduct(raw, source, rules);
+  return single ? [single] : [];
 }
 
 export function normalize16688Product(raw, source, rules, categoryMap = {}) {

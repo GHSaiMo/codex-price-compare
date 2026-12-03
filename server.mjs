@@ -753,12 +753,13 @@ const BRAND_HTML_CONFIGS = {
     id: "grok",
     label: "Grok",
     title: "Grok 比价",
-    defaultSubtype: "m1",
+    defaultSubtype: "plus",
     subtypes: [
       { id: "free", label: "Free" },
-      { id: "m1", label: "1M" },
-      { id: "m3", label: "3M" },
-      { id: "m12", label: "12M" },
+      { id: "plus", label: "Plus" },
+      { id: "premium", label: "Premium" },
+      { id: "super", label: "Super" },
+      { id: "ultra", label: "Ultra" },
     ],
   },
 };
@@ -795,9 +796,10 @@ function canonicalUrlSubtypeForMode(mode, rawType) {
   }
   if (mode === "grok") {
     if (value === "free") return "free";
-    if (["m3", "3m", "3m+"].includes(value)) return "m3";
-    if (["m12", "12m"].includes(value)) return "m12";
-    return null; // m1 及未知项落回默认 m1（省略参数）
+    if (value === "premium" || value === "4x") return "premium";
+    if (value === "super" || value === "15x") return "super";
+    if (value === "ultra" || value === "heavy" || value === "50x") return "ultra";
+    return null; // plus 及历史 m1/m3/m12/y1 统一落回默认 plus（省略参数）
   }
   return null;
 }
