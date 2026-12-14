@@ -372,6 +372,14 @@
       "core": false
     },
     {
+      "id": "ldxp-catfk-yiniao",
+      "name": "益鸟AI",
+      "adapter": "ldxp",
+      "enabled": true,
+      "url": "https://catfk.com/shop/yiniao",
+      "token": "yiniao"
+    },
+    {
       "id": "ldxp-youzhi",
       "name": "优质AI科技",
       "adapter": "ldxp",
