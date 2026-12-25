@@ -2,28 +2,137 @@
   color-scheme: light dark;
   --color-scheme: light;
   --content-width: 780px;
-  --bg: light-dark(#f7f7f4, #101214);
-  --panel: light-dark(#ffffff, #171a1f);
-  --panel-muted: light-dark(#fafafa, #20242b);
-  --out-panel: light-dark(#f0f2f4, #1e2228);
-  --text: light-dark(#1f2328, #f1f5f9);
-  --muted: light-dark(#667085, #a7b0bd);
-  --line: light-dark(#d9dee7, #313842);
-  --accent: light-dark(#0f766e, #5eead4);
-  --accent-soft: light-dark(#e4f5f1, #14332f);
-  --warn: light-dark(#9a3412, #fb923c);
-  --shadow: 0 14px 36px light-dark(rgba(30, 41, 59, 0.08), rgba(0, 0, 0, 0.26));
+  /* Standard light defaults (fallback for Safari <17.5 / older WebViews without light-dark()) */
+  --bg: #f7f7f4;
+  --panel: #ffffff;
+  --panel-muted: #fafafa;
+  --out-panel: #f0f2f4;
+  --text: #1f2328;
+  --muted: #667085;
+  --line: #d9dee7;
+  --accent: #0f766e;
+  --accent-soft: #e4f5f1;
+  --warn: #9a3412;
+  --shadow: 0 14px 36px rgba(30, 41, 59, 0.08);
+  --stock-in-border: #bbf7d0;
+  --stock-in-bg: #f0fdf4;
+  --stock-in-text: #166534;
+  --stock-low-border: #fde68a;
+  --stock-low-bg: #fffbeb;
+  --stock-low-text: #92400e;
+  --stock-out-border: #fecaca;
+  --stock-out-bg: #fef2f2;
+  --stock-out-text: #991b1b;
+  --unknown-border: #fecaca;
+  --unknown-bg: #fff7f7;
+  --rec-pending-bg: #fef3c7;
+  --rec-pending-text: #92400e;
+}
 
-  @media (prefers-color-scheme: dark) {
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
     --color-scheme: dark;
+    --bg: #101214;
+    --panel: #171a1f;
+    --panel-muted: #20242b;
+    --out-panel: #1e2228;
+    --text: #f1f5f9;
+    --muted: #a7b0bd;
+    --line: #313842;
+    --accent: #5eead4;
+    --accent-soft: #14332f;
+    --warn: #fb923c;
+    --shadow: 0 14px 36px rgba(0, 0, 0, 0.26);
+    --stock-in-border: #166534;
+    --stock-in-bg: #0f291e;
+    --stock-in-text: #86efac;
+    --stock-low-border: #92400e;
+    --stock-low-bg: #2c210e;
+    --stock-low-text: #fde68a;
+    --stock-out-border: #7f1d1d;
+    --stock-out-bg: #2c1618;
+    --stock-out-text: #fca5a5;
+    --unknown-border: #7f1d1d;
+    --unknown-bg: #2c1618;
+    --rec-pending-bg: #78350f;
+    --rec-pending-text: #fde68a;
+  }
+}
+
+:root[data-theme="dark"],
+body[data-theme="dark"] {
+  color-scheme: dark;
+  --color-scheme: dark;
+  --bg: #101214;
+  --panel: #171a1f;
+  --panel-muted: #20242b;
+  --out-panel: #1e2228;
+  --text: #f1f5f9;
+  --muted: #a7b0bd;
+  --line: #313842;
+  --accent: #5eead4;
+  --accent-soft: #14332f;
+  --warn: #fb923c;
+  --shadow: 0 14px 36px rgba(0, 0, 0, 0.26);
+  --stock-in-border: #166534;
+  --stock-in-bg: #0f291e;
+  --stock-in-text: #86efac;
+  --stock-low-border: #92400e;
+  --stock-low-bg: #2c210e;
+  --stock-low-text: #fde68a;
+  --stock-out-border: #7f1d1d;
+  --stock-out-bg: #2c1618;
+  --stock-out-text: #fca5a5;
+  --unknown-border: #7f1d1d;
+  --unknown-bg: #2c1618;
+  --rec-pending-bg: #78350f;
+  --rec-pending-text: #fde68a;
+}
+
+:root[data-theme="light"],
+body[data-theme="light"] {
+  color-scheme: light;
+  --color-scheme: light;
+}
+
+@supports (color: light-dark(white, black)) {
+  :root,
+  :root[data-theme="dark"],
+  :root[data-theme="light"],
+  body[data-theme="dark"],
+  body[data-theme="light"] {
+    --bg: light-dark(#f7f7f4, #101214);
+    --panel: light-dark(#ffffff, #171a1f);
+    --panel-muted: light-dark(#fafafa, #20242b);
+    --out-panel: light-dark(#f0f2f4, #1e2228);
+    --text: light-dark(#1f2328, #f1f5f9);
+    --muted: light-dark(#667085, #a7b0bd);
+    --line: light-dark(#d9dee7, #313842);
+    --accent: light-dark(#0f766e, #5eead4);
+    --accent-soft: light-dark(#e4f5f1, #14332f);
+    --warn: light-dark(#9a3412, #fb923c);
+    --shadow: 0 14px 36px light-dark(rgba(30, 41, 59, 0.08), rgba(0, 0, 0, 0.26));
+    --stock-in-border: light-dark(#bbf7d0, #166534);
+    --stock-in-bg: light-dark(#f0fdf4, #0f291e);
+    --stock-in-text: light-dark(#166534, #86efac);
+    --stock-low-border: light-dark(#fde68a, #92400e);
+    --stock-low-bg: light-dark(#fffbeb, #2c210e);
+    --stock-low-text: light-dark(#92400e, #fde68a);
+    --stock-out-border: light-dark(#fecaca, #7f1d1d);
+    --stock-out-bg: light-dark(#fef2f2, #2c1618);
+    --stock-out-text: light-dark(#991b1b, #fca5a5);
+    --unknown-border: light-dark(#fecaca, #7f1d1d);
+    --unknown-bg: light-dark(#fff7f7, #2c1618);
+    --rec-pending-bg: light-dark(#fef3c7, #78350f);
+    --rec-pending-text: light-dark(#92400e, #fde68a);
   }
 
-  &:has(> head > meta[name="color-scheme"][content="dark"]) {
+  :root:has(> head > meta[name="color-scheme"][content="dark"]) {
     color-scheme: dark;
     --color-scheme: dark;
   }
 
-  &:has(> head > meta[name="color-scheme"][content="light"]) {
+  :root:has(> head > meta[name="color-scheme"][content="light"]) {
     color-scheme: light;
     --color-scheme: light;
   }
@@ -388,6 +497,16 @@ input {
   stroke: none;
 }
 
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .theme-icon-sun {
+    display: none;
+  }
+
+  :root:not([data-theme="light"]) .theme-icon-moon {
+    display: block;
+  }
+}
+
 @container style(--color-scheme: dark) {
   .theme-icon-sun {
     display: none;
@@ -504,6 +623,11 @@ input {
   animation: filter-card-in 0.22s ease both;
 }
 
+.product-list.is-filtering > .product-group:nth-child(n+21) .product-card,
+.product-list.is-filtering > .product-card:nth-child(n+21) {
+  animation: none;
+}
+
 @keyframes filter-card-in {
   from {
     opacity: 0;
@@ -517,8 +641,6 @@ input {
 }
 
 .product-card {
-  content-visibility: auto;
-  contain-intrinsic-size: auto 68px;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto auto;
   gap: 12px;
@@ -529,6 +651,15 @@ input {
   border-radius: 8px;
   background: var(--panel);
   box-shadow: var(--shadow);
+}
+
+.product-list > .product-card {
+  content-visibility: auto;
+  contain-intrinsic-size: auto none auto 68px;
+}
+
+.product-list > .product-card:nth-child(-n+10) {
+  content-visibility: visible;
 }
 
 .product-card.is-out {
@@ -751,9 +882,18 @@ input {
 
 .product-group {
   content-visibility: auto;
-  contain-intrinsic-size: auto 68px;
+  contain-intrinsic-size: auto none auto 68px;
   display: grid;
   gap: 6px;
+}
+
+.product-list > .product-group:nth-child(-n+10) {
+  content-visibility: visible;
+}
+
+.product-group .product-card {
+  content-visibility: visible;
+  contain-intrinsic-size: auto;
 }
 
 .product-group.is-expanded .product-card-parent {
@@ -877,21 +1017,21 @@ input {
 }
 
 .stock-in_stock {
-  border-color: #bbf7d0;
-  background: #f0fdf4;
-  color: #166534;
+  border-color: var(--stock-in-border);
+  background: var(--stock-in-bg);
+  color: var(--stock-in-text);
 }
 
 .stock-low_stock {
-  border-color: #fde68a;
-  background: #fffbeb;
-  color: #92400e;
+  border-color: var(--stock-low-border);
+  background: var(--stock-low-bg);
+  color: var(--stock-low-text);
 }
 
 .stock-out_of_stock {
-  border-color: #fecaca;
-  background: #fef2f2;
-  color: #991b1b;
+  border-color: var(--stock-out-border);
+  background: var(--stock-out-bg);
+  color: var(--stock-out-text);
 }
 
 .admin-grid {
@@ -1053,26 +1193,25 @@ input {
 }
 
 .status-ok {
-  border-color: #bbf7d0;
-  background: #f0fdf4;
-  color: #166534;
+  border-color: var(--stock-in-border);
+  background: var(--stock-in-bg);
+  color: var(--stock-in-text);
 }
 
 .status-skipped {
   border-color: var(--line);
 }
 
-.status-cooldown,
 .status-failed {
-  border-color: #fecaca;
-  background: #fef2f2;
-  color: #991b1b;
+  border-color: var(--stock-out-border);
+  background: var(--stock-out-bg);
+  color: var(--stock-out-text);
 }
 
 .status-cooldown {
-  border-color: #fde68a;
-  background: #fffbeb;
-  color: #92400e;
+  border-color: var(--stock-low-border);
+  background: var(--stock-low-bg);
+  color: var(--stock-low-text);
 }
 
 .refresh-form input {
@@ -1143,8 +1282,8 @@ input {
 }
 
 .admin-product-row.is-unknown {
-  border-color: #fecaca;
-  background: #fff7f7;
+  border-color: var(--unknown-border);
+  background: var(--unknown-bg);
 }
 
 .admin-product-title,
@@ -1249,9 +1388,9 @@ input {
   .disclaimer {
     margin-top: 5px;
     max-width: none;
-    font-size: 0.68rem;
-    line-height: 1.35;
-    white-space: nowrap;
+    font-size: 0.72rem;
+    line-height: 1.45;
+    white-space: normal;
   }
 
   .stats {
@@ -1267,7 +1406,7 @@ input {
 
   .icon-button,
   .theme-toggle,
-  .toolbar-link {
+  .toolbar-link.icon-button {
     width: 34px;
     height: 34px;
     min-height: 34px;
@@ -1374,9 +1513,15 @@ input {
     justify-content: flex-start;
   }
 
-  .field {
+  .toolbar .field {
     width: 58px;
     flex-shrink: 0;
+  }
+
+  .refresh-form .field,
+  .stock-watch-form .field {
+    width: auto;
+    flex: 1 1 100%;
   }
 
   .toggle {
@@ -1466,9 +1611,13 @@ input {
     white-space: nowrap;
   }
 
-  .header-line-copy h1,
-  .header-line-copy .summary {
+  .header-line-copy h1 {
     white-space: nowrap;
+  }
+
+  .header-line-copy .summary {
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 
   .admin-grid {
@@ -1523,7 +1672,7 @@ input {
 /* Recommend Widget (Public Frontend) */
 .recommend-widget {
   position: fixed;
-  bottom: 24px;
+  bottom: 84px;
   right: 24px;
   z-index: 999;
   animation: recSlideUp 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
@@ -1761,6 +1910,12 @@ input {
   margin-bottom: 18px;
 }
 
+.rec-summary {
+  margin: 4px 0 0 0;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
 .rec-header-row {
   display: flex;
   flex-wrap: wrap;
@@ -1841,8 +1996,8 @@ input {
 }
 
 .rec-status-pending {
-  background: light-dark(#fef3c7, #78350f);
-  color: light-dark(#92400e, #fde68a);
+  background: var(--rec-pending-bg);
+  color: var(--rec-pending-text);
 }
 
 .rec-status-accepted {
@@ -2027,12 +2182,13 @@ input {
 
 .gemini-tip-card {
   position: fixed;
-  top: 380px;
+  top: auto;
+  bottom: 24px;
   right: 16px;
   left: auto;
   width: 320px;
   max-width: calc(100vw - 32px);
-  max-height: calc(100vh - 200px);
+  max-height: calc(100vh - 48px);
   overflow-y: auto;
   padding: 16px 18px 18px;
   border-radius: 14px;
@@ -2046,11 +2202,12 @@ input {
 @media (min-width: 1540px) {
   .gemini-tip-card {
     position: absolute;
-    top: clamp(-100px, calc(100vh - 380px - 540px), 54px);
+    top: clamp(-340px, calc(100vh - 380px - 540px), 54px);
+    bottom: auto;
     left: 0;
     right: auto;
     width: clamp(320px, calc(50vw - 460px), 360px);
-    max-height: calc(100vh - 120px);
+    max-height: calc(100vh - 64px);
   }
 }
 

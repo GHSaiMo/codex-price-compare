@@ -5,7 +5,44 @@
   "use strict";
   const EASE = "cubic-bezier(.22, 1, .36, 1)";
   const reduceQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const darkQuery = window.matchMedia("(prefers-color-scheme: dark)");
   const reduced = () => reduceQuery.matches;
+
+  let cachedAccentColor = "";
+  let cachedAccentThemeKey = "";
+
+  function currentThemeKey() {
+    return `${document.documentElement?.dataset?.theme || ""}|${document.body?.dataset?.theme || ""}|${darkQuery.matches ? "dark" : "light"}`;
+  }
+
+  function resolveAccentColor(el) {
+    const key = currentThemeKey();
+    if (cachedAccentColor && cachedAccentThemeKey === key) return cachedAccentColor;
+    let resolved = "";
+    try {
+      const probe = document.createElement("span");
+      probe.style.color = "var(--accent)";
+      probe.style.display = "none";
+      (document.body || document.documentElement).appendChild(probe);
+      resolved = getComputedStyle(probe).color;
+      probe.remove();
+    } catch {}
+    if (!resolved || resolved.includes("light-dark(")) {
+      const raw = el ? getComputedStyle(el).getPropertyValue("--accent").trim() : "";
+      resolved = raw && !raw.includes("light-dark(") ? raw : (darkQuery.matches ? "#5eead4" : "#0f766e");
+    }
+    cachedAccentColor = resolved;
+    cachedAccentThemeKey = key;
+    return cachedAccentColor;
+  }
+
+  function invalidateAccentCache() {
+    cachedAccentColor = "";
+    cachedAccentThemeKey = "";
+  }
+
+  window.addEventListener("themechange", invalidateAccentCache);
+  darkQuery.addEventListener("change", invalidateAccentCache);
 
   /* ---------- Masked Word Flip ---------- */
   function flip(el, text) {
@@ -75,7 +112,7 @@
     canvas.setAttribute("aria-hidden", "true");
     btn.classList.add("fx-pixel");
     btn.prepend(canvas);
-    const s = { canvas, ctx: canvas.getContext("2d"), v: 0, from: 0, to: 0, t0: 0, run: false, cols: 0, rows: 0, color: "" };
+    const s = { canvas, ctx: canvas.getContext("2d"), v: 0, from: 0, to: 0, t0: 0, run: false, cols: 0, rows: 0, color: "", themeKey: "" };
     btn._fxWipe = s;
     return s;
   }
@@ -93,7 +130,11 @@
     if (s.canvas.width !== Math.round(w * dpr) || s.canvas.height !== Math.round(h * dpr)) {
       s.canvas.width = Math.round(w * dpr); s.canvas.height = Math.round(h * dpr);
       s.cols = Math.ceil(w / CELL); s.rows = Math.ceil(h / CELL);
-      s.color = getComputedStyle(btn).getPropertyValue("--accent").trim() || "#0f766e";
+    }
+    const themeKey = currentThemeKey();
+    if (s.themeKey !== themeKey || !s.color) {
+      s.color = resolveAccentColor(btn);
+      s.themeKey = themeKey;
     }
     const ctx = s.ctx;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -143,7 +184,9 @@
     chev.setAttribute("viewBox", "0 0 17 10");
     chev.setAttribute("aria-hidden", "true");
     chev.classList.add("fx-dock-chev");
-    chev.innerHTML = '<path d="M1.5 1.5 8.5 8.5 15.5 1.5"/>';
+    const chevPath = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    chevPath.setAttribute("d", "M1.5 1.5 8.5 8.5 15.5 1.5");
+    chev.appendChild(chevPath);
     trigger.append(label, chev);
     const list = document.createElement("ul");
     list.className = "fx-dock-list";

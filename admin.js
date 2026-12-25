@@ -10,6 +10,7 @@ const stockWatchTarget = document.querySelector("#stockWatchTarget");
 const stockWatchDigest = document.querySelector("#stockWatchDigest");
 const stockWatchStatus = document.querySelector("#stockWatchStatus");
 const stockWatchList = document.querySelector("#stockWatchList");
+const sourceBackLink = document.querySelector(".source-back-link");
 
 const productsUrl = document.body.dataset.productsUrl || "data/products.json";
 const sourcesUrl = document.body.dataset.sourcesUrl || "data/sources.json";
@@ -21,11 +22,36 @@ const stockWatchUrlApi = "/api/stock-watch";
 const coreSourceUrl = (sourceId) => `/api/sources/${encodeURIComponent(sourceId)}`;
 const DATA_RELOAD_INTERVAL_MS = 60 * 1000;
 const MAX_VISIBLE_PRICE = 2000;
+const ADMIN_TOKEN_STORAGE_KEY = "codex_admin_token";
+
+const REC_STATUS_LABELS = {
+  pending: "待审核",
+  accepted: "已通过",
+  ignored: "已忽略",
+};
 
 let products = [];
 let sources = [];
 let meta = {};
 let stockWatchItems = [];
+let unknownProductsBySource = new Map();
+let sourceHealthById = new Map();
+let totalUnknownCount = 0;
+let authPaused = false;
+let authPromptInFlight = false;
+
+if (
+  sourceBackLink &&
+  window.location?.port === "49174" &&
+  window.location?.hostname &&
+  window.location.hostname !== "127.0.0.1" &&
+  window.location.hostname !== "localhost"
+) {
+  const rawHost = window.location.hostname;
+  const host = rawHost.includes(":") && !rawHost.startsWith("[") ? `[${rawHost}]` : rawHost;
+  const backHref = safeHttpUrl(`${window.location.protocol}//${host}:49173/`);
+  if (backHref) sourceBackLink.href = backHref;
+}
 
 function clearElement(element) {
   while (element.firstChild) {
@@ -33,23 +59,165 @@ function clearElement(element) {
   }
 }
 
-function sourceHealth(sourceId) {
+function safeHttpUrl(raw) {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+      return parsed.href;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function isValidPrice(price) {
+  return typeof price === "number" && Number.isFinite(price) && price > 0;
+}
+
+function readAdminToken() {
+  try {
+    return sessionStorage.getItem(ADMIN_TOKEN_STORAGE_KEY) || "";
+  } catch {
+    return "";
+  }
+}
+
+function saveAdminToken(token) {
+  try {
+    if (token) sessionStorage.setItem(ADMIN_TOKEN_STORAGE_KEY, token);
+    else sessionStorage.removeItem(ADMIN_TOKEN_STORAGE_KEY);
+  } catch {}
+}
+
+async function apiFetch(url, options = {}) {
+  const { _retriedAuth = false, headers: rawHeaders, ...restOptions } = options;
+  const headers = {
+    "X-Requested-With": "fetch",
+    ...(rawHeaders || {}),
+  };
+
+  if (restOptions.body !== undefined) {
+    const hasContentType = Object.keys(headers).some((k) => k.toLowerCase() === "content-type");
+    if (!hasContentType) {
+      headers["Content-Type"] = "application/json";
+    }
+  }
+
+  const sentToken = readAdminToken();
+  if (sentToken) {
+    headers["X-Admin-Token"] = sentToken;
+  }
+
+  const response = await fetch(url, {
+    cache: "no-store",
+    ...restOptions,
+    headers,
+  });
+
+  if (response.status === 401) {
+    const latestToken = readAdminToken();
+    if (!_retriedAuth && latestToken && latestToken !== sentToken) {
+      return apiFetch(url, { ...options, _retriedAuth: true });
+    }
+    if (!_retriedAuth && !authPromptInFlight && !authPaused && typeof window.prompt === "function") {
+      authPromptInFlight = true;
+      let entered = "";
+      try {
+        entered = String(window.prompt("后台接口需要认证令牌 (ADMIN_TOKEN)，请输入：") || "").trim();
+      } finally {
+        authPromptInFlight = false;
+      }
+      if (entered) {
+        saveAdminToken(entered);
+        authPaused = false;
+        return apiFetch(url, { ...options, _retriedAuth: true });
+      }
+      saveAdminToken("");
+      authPaused = true;
+    }
+    throw new Error("认证失败 (HTTP 401)");
+  }
+
+  if (response.status === 403) {
+    throw new Error("无权访问 (HTTP 403)");
+  }
+
+  const contentType = String(response.headers?.get?.("content-type") || "").toLowerCase();
+  let data = null;
+  if (contentType.includes("application/json")) {
+    try {
+      data = await response.json();
+    } catch {
+      data = null;
+    }
+  } else {
+    const text = await response.text().catch(() => "");
+    if (!response.ok) {
+      const snippet = text.trim().replace(/\s+/g, " ").slice(0, 120);
+      throw new Error(snippet || `HTTP ${response.status}`);
+    }
+    try {
+      data = text ? JSON.parse(text) : {};
+    } catch {
+      throw new Error(`返回非 JSON 响应 (HTTP ${response.status})`);
+    }
+  }
+
+  if (!response.ok) {
+    throw new Error(data?.message || `HTTP ${response.status}`);
+  }
+  return data;
+}
+
+function rebuildAdminIndexes() {
+  unknownProductsBySource = new Map();
+  totalUnknownCount = 0;
+  for (const item of products) {
+    if (item.subtype !== "unknown") continue;
+    totalUnknownCount += 1;
+    const sourceId = item.sourceId;
+    if (!sourceId) continue;
+    let list = unknownProductsBySource.get(sourceId);
+    if (!list) {
+      list = [];
+      unknownProductsBySource.set(sourceId, list);
+    }
+    list.push(item);
+  }
+
+  sourceHealthById = new Map();
   if (Array.isArray(meta.sources)) {
-    return meta.sources.find((entry) => entry.sourceId === sourceId) || null;
+    for (const entry of meta.sources) {
+      if (entry?.sourceId) sourceHealthById.set(entry.sourceId, entry);
+    }
+  } else {
+    for (const entry of meta.ldxp?.skipped || []) {
+      if (entry?.sourceId) {
+        sourceHealthById.set(entry.sourceId, {
+          status: String(entry.reason || "").includes("冷却") ? "cooldown" : "skipped",
+          reason: entry.reason || null,
+          ageHours: null,
+        });
+      }
+    }
+    for (const entry of meta.errors || []) {
+      if (entry?.sourceId && !sourceHealthById.has(entry.sourceId)) {
+        sourceHealthById.set(entry.sourceId, {
+          status: "failed",
+          reason: entry.message,
+          ageHours: null,
+        });
+      }
+    }
   }
-  const skipped = (meta.ldxp?.skipped || []).find((entry) => entry.sourceId === sourceId);
-  if (skipped) {
-    return {
-      status: String(skipped.reason || "").includes("冷却") ? "cooldown" : "skipped",
-      reason: skipped.reason || null,
-      ageHours: null,
-    };
-  }
-  const error = (meta.errors || []).find((entry) => entry.sourceId === sourceId);
-  if (error) {
-    return { status: "failed", reason: error.message, ageHours: null };
-  }
-  return null;
+}
+
+function sourceHealth(sourceId) {
+  return sourceHealthById.get(sourceId) || null;
 }
 
 function healthStatusLabel(status) {
@@ -69,14 +237,17 @@ function formatAgeHours(hours) {
 }
 
 function createHistorySparkline(history) {
-  const points = Array.isArray(history?.points) ? history.points.filter((point) => typeof point.p === "number") : [];
-  if (points.length < 2 && history?.low == null) return null;
+  const points = Array.isArray(history?.points)
+    ? history.points.filter((point) => isValidPrice(point?.p))
+    : [];
+  const hasLowHigh = isValidPrice(history?.low) && isValidPrice(history?.high);
+  if (points.length < 2 && !hasLowHigh) return null;
 
   const wrap = document.createElement("div");
   wrap.className = "watch-history";
 
   const label = document.createElement("span");
-  if (typeof history?.low === "number" && typeof history?.high === "number") {
+  if (hasLowHigh) {
     label.textContent = `14日 ¥${history.low}–¥${history.high}`;
   } else {
     label.textContent = "暂无价格走势";
@@ -115,11 +286,11 @@ function createHistorySparkline(history) {
 }
 
 function unknownProductsForSource(sourceId) {
-  return products.filter((item) => item.sourceId === sourceId && item.subtype === "unknown");
+  return unknownProductsBySource.get(sourceId) || [];
 }
 
 function visibleProducts(items) {
-  return items.filter((item) => !(typeof item.price === "number" && item.price >= MAX_VISIBLE_PRICE));
+  return items.filter((item) => !(typeof item.price === "number" && Number.isFinite(item.price) && item.price >= MAX_VISIBLE_PRICE));
 }
 
 function displayMatchReasons(item) {
@@ -137,19 +308,22 @@ function stockLabel(item) {
 }
 
 function formatPrice(price) {
-  return typeof price === "number" ? `¥${price}` : "价格未知";
+  return isValidPrice(price) ? `¥${price}` : "价格未知";
 }
 
 function createProductRow(item) {
   const row = document.createElement("a");
   row.className = "admin-product-row is-unknown";
-  row.href = item.url;
-  row.target = "_blank";
-  row.rel = "noopener noreferrer";
+  const safeHref = safeHttpUrl(item?.url);
+  if (safeHref) {
+    row.href = safeHref;
+    row.target = "_blank";
+    row.rel = "noopener noreferrer";
+  }
 
   const title = document.createElement("span");
   title.className = "admin-product-title";
-  title.textContent = item.title;
+  title.textContent = item.title || "";
 
   const category = document.createElement("span");
   category.className = "count-pill";
@@ -187,12 +361,12 @@ function renderSources() {
   clearElement(sourceList);
   const lastRefresh = meta.generatedAt ? new Date(meta.generatedAt).toLocaleString("zh-CN") : "尚未刷新";
   const nextRefreshAt = meta.nextRefreshAt ? new Date(meta.nextRefreshAt).toLocaleString("zh-CN") : "等待服务端调度";
-  const unknownCount = products.filter((item) => item.subtype === "unknown").length;
   const attempted = meta.attemptedCount ?? meta.successCount ?? sources.length;
   const skipped = meta.skippedCount ?? meta.ldxp?.staleSourceCount ?? 0;
   const failed = meta.failureCount ?? 0;
-  adminSummary.textContent = `共 ${sources.length} 个店铺，本轮抓取 ${attempted}、跳过 ${skipped}、失败 ${failed}；${unknownCount} 条 unknown。最近刷新：${lastRefresh}；下次刷新：${nextRefreshAt}`;
+  adminSummary.textContent = `共 ${sources.length} 个店铺，本轮抓取 ${attempted}、跳过 ${skipped}、失败 ${failed}；${totalUnknownCount} 条 unknown。最近刷新：${lastRefresh}；下次刷新：${nextRefreshAt}`;
 
+  const fragment = document.createDocumentFragment();
   for (const source of sources) {
     const unknownProducts = unknownProductsForSource(source.id);
     const card = document.createElement("article");
@@ -202,11 +376,11 @@ function renderSources() {
     header.className = "source-card-header";
 
     const name = document.createElement("strong");
-    name.textContent = source.name;
+    name.textContent = source.name || "";
 
     const adapter = document.createElement("span");
     adapter.className = "adapter-pill";
-    adapter.textContent = source.adapter;
+    adapter.textContent = source.adapter || "";
 
     const count = document.createElement("span");
     count.className = "count-pill";
@@ -254,14 +428,17 @@ function renderSources() {
     if (unknownProducts.length > 0) {
       const productRows = document.createElement("div");
       productRows.className = "source-products";
+      const rowsFrag = document.createDocumentFragment();
       for (const item of unknownProducts) {
-        productRows.appendChild(createProductRow(item));
+        rowsFrag.appendChild(createProductRow(item));
       }
+      productRows.appendChild(rowsFrag);
       card.appendChild(productRows);
     }
 
-    sourceList.appendChild(card);
+    fragment.appendChild(card);
   }
+  sourceList.appendChild(fragment);
 }
 
 function renderStockWatch() {
@@ -274,6 +451,7 @@ function renderStockWatch() {
     return;
   }
 
+  const fragment = document.createDocumentFragment();
   for (const entry of stockWatchItems) {
     const current = entry.current || {};
     const row = document.createElement("article");
@@ -284,17 +462,20 @@ function renderStockWatch() {
 
     const title = document.createElement("a");
     title.className = "admin-product-title";
-    title.href = current.url || entry.url;
-    title.target = "_blank";
-    title.rel = "noopener noreferrer";
-    title.textContent = current.title || entry.title;
+    const safeHref = safeHttpUrl(current.url) || safeHttpUrl(entry.url);
+    if (safeHref) {
+      title.href = safeHref;
+      title.target = "_blank";
+      title.rel = "noopener noreferrer";
+    }
+    title.textContent = current.title || entry.title || "";
 
     const metaLine = document.createElement("span");
     metaLine.className = "match-reasons";
     const missingLabel = !entry.current && entry.missingSince
       ? ` · 已消失 ${formatTime(entry.missingSince)}`
       : "";
-    const targetLabel = typeof entry.targetPrice === "number" ? ` · 到价 ¥${entry.targetPrice}` : "";
+    const targetLabel = isValidPrice(entry.targetPrice) ? ` · 到价 ¥${entry.targetPrice}` : "";
     metaLine.textContent = `${current.sourceName || entry.sourceName || "未知来源"} · ${entry.productId}${targetLabel}${missingLabel}`;
 
     main.append(title, metaLine);
@@ -303,7 +484,7 @@ function renderStockWatch() {
 
     const price = document.createElement("span");
     price.className = "admin-product-price stock-watch-price";
-    price.textContent = formatPrice(typeof current.price === "number" ? current.price : entry.lastPrice);
+    price.textContent = formatPrice(isValidPrice(current.price) ? current.price : entry.lastPrice);
 
     const stock = document.createElement("span");
     const stockItem = current.stockStatus ? current : {
@@ -338,8 +519,9 @@ function renderStockWatch() {
 
     actions.append(test, remove);
     row.append(main, price, stock, notify, actions);
-    stockWatchList.appendChild(row);
+    fragment.appendChild(row);
   }
+  stockWatchList.appendChild(fragment);
 }
 
 function formatTime(value) {
@@ -348,79 +530,93 @@ function formatTime(value) {
 
 function renderRefreshStatus(status) {
   if (!status || typeof status !== "object") return;
-  refreshIntervalMinutes.value = status.intervalMinutes || "";
+  if (document.activeElement !== refreshIntervalMinutes) {
+    refreshIntervalMinutes.value = status.intervalMinutes || "";
+  }
   refreshStatus.textContent = `刷新间隔：${status.intervalMinutes || "未知"} 分钟；下次刷新：${formatTime(status.nextRefreshAt)}${status.refreshInProgress ? "；正在刷新" : ""}。`;
 }
 
-async function loadRefreshStatus() {
-  const response = await fetch(refreshStatusUrl, { cache: "no-store" });
-  if (!response.ok) throw new Error(`refresh HTTP ${response.status}`);
-  renderRefreshStatus(await response.json());
-}
-
 async function loadAdminData() {
-  try {
-    const [productsResponse, sourcesResponse, metaResponse, refreshResponse, stockWatchResponse] = await Promise.all([
-      fetch(productsUrl, { cache: "no-store" }),
-      fetch(sourcesUrl, { cache: "no-store" }),
-      fetch(metaUrl, { cache: "no-store" }),
-      fetch(refreshStatusUrl, { cache: "no-store" }),
-      fetch(stockWatchUrlApi, { cache: "no-store" }),
-    ]);
-    if (!productsResponse.ok) throw new Error(`products HTTP ${productsResponse.status}`);
-    if (!sourcesResponse.ok) throw new Error(`sources HTTP ${sourcesResponse.status}`);
-    if (!metaResponse.ok) throw new Error(`meta HTTP ${metaResponse.status}`);
-    if (!refreshResponse.ok) throw new Error(`refresh HTTP ${refreshResponse.status}`);
-    if (!stockWatchResponse.ok) throw new Error(`stock-watch HTTP ${stockWatchResponse.status}`);
+  const [productsRes, sourcesRes, metaRes, refreshRes, stockWatchRes] = await Promise.allSettled([
+    apiFetch(productsUrl),
+    apiFetch(sourcesUrl),
+    apiFetch(metaUrl),
+    apiFetch(refreshStatusUrl),
+    apiFetch(stockWatchUrlApi),
+  ]);
 
-    const productsData = await productsResponse.json();
-    const sourcesData = await sourcesResponse.json();
-    const metaData = await metaResponse.json();
-    const refreshData = await refreshResponse.json();
-    const stockWatchData = await stockWatchResponse.json();
-    products = Array.isArray(productsData.items) ? visibleProducts(productsData.items) : [];
+  const errors = [];
+  let shouldRenderSources = false;
+
+  if (productsRes.status === "fulfilled") {
+    const productsData = productsRes.value;
+    products = Array.isArray(productsData?.items) ? visibleProducts(productsData.items) : [];
+    shouldRenderSources = true;
+  } else {
+    errors.push(`商品: ${productsRes.reason?.message || "读取失败"}`);
+  }
+
+  if (sourcesRes.status === "fulfilled") {
+    const sourcesData = sourcesRes.value;
     sources = sortSources(Array.isArray(sourcesData.sources) ? sourcesData.sources : []);
+    shouldRenderSources = true;
+  } else {
+    errors.push(`店铺: ${sourcesRes.reason?.message || "读取失败"}`);
+  }
+
+  if (metaRes.status === "fulfilled") {
+    const metaData = metaRes.value;
     meta = metaData && typeof metaData === "object" ? metaData : {};
-    stockWatchItems = Array.isArray(stockWatchData.items) ? stockWatchData.items : [];
-    if (stockWatchDigest) stockWatchDigest.checked = stockWatchData.digestEnabled === true;
+    shouldRenderSources = true;
+  } else {
+    errors.push(`元数据: ${metaRes.reason?.message || "读取失败"}`);
+  }
+
+  if (refreshRes.status === "fulfilled") {
+    renderRefreshStatus(refreshRes.value);
+  } else {
+    refreshStatus.textContent = `读取刷新状态失败：${refreshRes.reason?.message || "未知错误"}`;
+  }
+
+  if (stockWatchRes.status === "fulfilled") {
+    const stockWatchData = stockWatchRes.value;
+    stockWatchItems = Array.isArray(stockWatchData?.items) ? stockWatchData.items : [];
+    if (stockWatchDigest) stockWatchDigest.checked = stockWatchData?.digestEnabled === true;
     if (stockWatchStatus && stockWatchStatus.textContent === "正在读取观察列表...") {
       stockWatchStatus.textContent = "";
     }
-    renderRefreshStatus(refreshData);
     renderStockWatch();
+  } else if (stockWatchStatus) {
+    stockWatchStatus.textContent = `读取观察列表失败：${stockWatchRes.reason?.message || "未知错误"}`;
+  }
+
+  if (shouldRenderSources) {
+    rebuildAdminIndexes();
     renderSources();
-  } catch (error) {
-    adminSummary.textContent = `读取后台数据失败：${error.message}`;
-    if (stockWatchStatus && stockWatchStatus.textContent === "正在读取观察列表...") {
-      stockWatchStatus.textContent = "读取观察列表失败。";
-    }
-    console.error(error);
+  }
+
+  if (errors.length > 0) {
+    const notice = `部分数据读取失败（${errors.join("；")}）`;
+    adminSummary.textContent = shouldRenderSources ? `${adminSummary.textContent} · ${notice}` : notice;
   }
 }
 
 async function addStockWatch(url, targetPrice) {
   const payload = { url };
   if (targetPrice) payload.targetPrice = targetPrice;
-  const response = await fetch(stockWatchUrlApi, {
+  return apiFetch(stockWatchUrlApi, {
     method: "POST",
-    headers: { "content-type": "application/json" },
     body: JSON.stringify(payload),
   });
-  const result = await response.json();
-  if (!response.ok) throw new Error(result.message || `HTTP ${response.status}`);
-  return result;
 }
 
 async function updateCoreSource(sourceId, core, input) {
   input.disabled = true;
   try {
-    const response = await fetch(coreSourceUrl(sourceId), {
+    const result = await apiFetch(coreSourceUrl(sourceId), {
       method: "PATCH",
-      headers: { "content-type": "application/json" },
       body: JSON.stringify({ core }),
     });
-    const result = await response.json();
-    if (!response.ok) throw new Error(result.message || `HTTP ${response.status}`);
     const source = sources.find((entry) => entry.id === sourceId);
     if (source) source.core = result.source.core === true;
   } catch (error) {
@@ -435,9 +631,7 @@ async function removeStockWatch(productId, button) {
   button.disabled = true;
   stockWatchStatus.textContent = "正在移出观察区...";
   try {
-    const response = await fetch(`${stockWatchUrlApi}/${encodeURIComponent(productId)}`, { method: "DELETE" });
-    const result = await response.json();
-    if (!response.ok) throw new Error(result.message || `HTTP ${response.status}`);
+    await apiFetch(`${stockWatchUrlApi}/${encodeURIComponent(productId)}`, { method: "DELETE" });
     stockWatchStatus.textContent = "已移出观察区。";
     await loadAdminData();
   } catch (error) {
@@ -451,9 +645,7 @@ async function testStockWatch(productId, button) {
   button.disabled = true;
   stockWatchStatus.textContent = "正在发送测试通知...";
   try {
-    const response = await fetch(`${stockWatchUrlApi}/${encodeURIComponent(productId)}/test`, { method: "POST" });
-    const result = await response.json();
-    if (!response.ok) throw new Error(result.message || `HTTP ${response.status}`);
+    await apiFetch(`${stockWatchUrlApi}/${encodeURIComponent(productId)}/test`, { method: "POST" });
     stockWatchStatus.textContent = "测试通知已发送。";
   } catch (error) {
     stockWatchStatus.textContent = `测试通知失败：${error.message}`;
@@ -464,18 +656,19 @@ async function testStockWatch(productId, button) {
 
 refreshForm.addEventListener("submit", async (event) => {
   event.preventDefault();
+  const submitBtn = refreshForm.querySelector('button[type="submit"]');
+  if (submitBtn) submitBtn.disabled = true;
   refreshStatus.textContent = "正在保存刷新间隔...";
   try {
-    const response = await fetch(refreshSettingsUrl, {
+    const result = await apiFetch(refreshSettingsUrl, {
       method: "POST",
-      headers: { "content-type": "application/json" },
       body: JSON.stringify({ intervalMinutes: Number(refreshIntervalMinutes.value) }),
     });
-    const result = await response.json();
-    if (!response.ok) throw new Error(result.message || `HTTP ${response.status}`);
     renderRefreshStatus(result);
   } catch (error) {
     refreshStatus.textContent = `保存失败：${error.message}`;
+  } finally {
+    if (submitBtn) submitBtn.disabled = false;
   }
 });
 
@@ -483,9 +676,7 @@ refreshNow.addEventListener("click", async () => {
   refreshNow.disabled = true;
   refreshStatus.textContent = "正在手动刷新...";
   try {
-    const response = await fetch(refreshNowUrl, { method: "POST" });
-    const result = await response.json();
-    if (!response.ok) throw new Error(result.message || `HTTP ${response.status}`);
+    const result = await apiFetch(refreshNowUrl, { method: "POST" });
     renderRefreshStatus(result);
     await loadAdminData();
   } catch (error) {
@@ -497,6 +688,8 @@ refreshNow.addEventListener("click", async () => {
 
 stockWatchForm.addEventListener("submit", async (event) => {
   event.preventDefault();
+  const submitBtn = stockWatchForm.querySelector('button[type="submit"]');
+  if (submitBtn) submitBtn.disabled = true;
   stockWatchStatus.textContent = "正在查找商品...";
   try {
     await addStockWatch(stockWatchUrl.value, stockWatchTarget?.value);
@@ -506,6 +699,8 @@ stockWatchForm.addEventListener("submit", async (event) => {
     await loadAdminData();
   } catch (error) {
     stockWatchStatus.textContent = `关注失败：${error.message}`;
+  } finally {
+    if (submitBtn) submitBtn.disabled = false;
   }
 });
 
@@ -513,13 +708,10 @@ stockWatchDigest?.addEventListener("change", async () => {
   stockWatchDigest.disabled = true;
   stockWatchStatus.textContent = "正在保存摘要设置...";
   try {
-    const response = await fetch(stockWatchUrlApi, {
+    const result = await apiFetch(stockWatchUrlApi, {
       method: "POST",
-      headers: { "content-type": "application/json" },
       body: JSON.stringify({ digestEnabled: stockWatchDigest.checked }),
     });
-    const result = await response.json();
-    if (!response.ok) throw new Error(result.message || `HTTP ${response.status}`);
     stockWatchStatus.textContent = result.digestEnabled ? "已开启每日摘要。" : "已关闭每日摘要。";
   } catch (error) {
     stockWatchDigest.checked = !stockWatchDigest.checked;
@@ -540,10 +732,8 @@ let activeRecFilter = "all";
 async function loadRecommendations() {
   if (!recList) return;
   try {
-    const res = await fetch(recommendationsApiUrl);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data = await res.json();
-    recommendations = Array.isArray(data.items) ? data.items : [];
+    const data = await apiFetch(recommendationsApiUrl);
+    recommendations = Array.isArray(data?.items) ? data.items : [];
     renderRecommendations();
   } catch (err) {
     if (recSummary) recSummary.textContent = `读取推荐失败: ${err.message}`;
@@ -584,11 +774,14 @@ function renderRecommendations() {
     const empty = document.createElement("div");
     empty.className = "rec-empty";
     empty.textContent =
-      activeRecFilter === "all" ? "暂无用户推荐记录" : `暂无【${activeRecFilter}】状态的推荐`;
+      activeRecFilter === "all"
+        ? "暂无用户推荐记录"
+        : `暂无【${REC_STATUS_LABELS[activeRecFilter] || activeRecFilter}】状态的推荐`;
     recList.appendChild(empty);
     return;
   }
 
+  const fragment = document.createDocumentFragment();
   filtered.forEach((rec) => {
     const card = document.createElement("article");
     card.className = "rec-item";
@@ -624,7 +817,7 @@ function renderRecommendations() {
       acceptBtn.className = "rec-btn-action";
       acceptBtn.type = "button";
       acceptBtn.textContent = "采纳";
-      acceptBtn.addEventListener("click", () => updateRecStatus(rec.id, "accepted"));
+      acceptBtn.addEventListener("click", () => updateRecStatus(rec.id, "accepted", card));
       actions.appendChild(acceptBtn);
     }
 
@@ -633,7 +826,7 @@ function renderRecommendations() {
       ignoreBtn.className = "rec-btn-action";
       ignoreBtn.type = "button";
       ignoreBtn.textContent = "忽略";
-      ignoreBtn.addEventListener("click", () => updateRecStatus(rec.id, "ignored"));
+      ignoreBtn.addEventListener("click", () => updateRecStatus(rec.id, "ignored", card));
       actions.appendChild(ignoreBtn);
     }
 
@@ -642,7 +835,7 @@ function renderRecommendations() {
       resetBtn.className = "rec-btn-action";
       resetBtn.type = "button";
       resetBtn.textContent = "设为待处理";
-      resetBtn.addEventListener("click", () => updateRecStatus(rec.id, "pending"));
+      resetBtn.addEventListener("click", () => updateRecStatus(rec.id, "pending", card));
       actions.appendChild(resetBtn);
     }
 
@@ -650,7 +843,7 @@ function renderRecommendations() {
     deleteBtn.className = "rec-btn-action rec-btn-delete";
     deleteBtn.type = "button";
     deleteBtn.textContent = "删除";
-    deleteBtn.addEventListener("click", () => deleteRec(rec.id));
+    deleteBtn.addEventListener("click", () => deleteRec(rec.id, card));
     actions.appendChild(deleteBtn);
 
     top.appendChild(metaDiv);
@@ -669,10 +862,13 @@ function renderRecommendations() {
 
     const linkEl = document.createElement("a");
     linkEl.className = "rec-item-url";
-    linkEl.href = rec.url;
-    linkEl.target = "_blank";
-    linkEl.rel = "noopener noreferrer";
-    linkEl.textContent = `🔗 ${rec.url}`;
+    const safeHref = safeHttpUrl(rec?.url);
+    if (safeHref) {
+      linkEl.href = safeHref;
+      linkEl.target = "_blank";
+      linkEl.rel = "noopener noreferrer";
+    }
+    linkEl.textContent = `🔗 ${rec.url || ""}`;
     bodyDiv.appendChild(linkEl);
 
     if (rec.description) {
@@ -683,40 +879,47 @@ function renderRecommendations() {
     }
 
     card.appendChild(bodyDiv);
-    recList.appendChild(card);
+    fragment.appendChild(card);
+  });
+  recList.appendChild(fragment);
+}
+
+function setCardButtonsDisabled(card, disabled) {
+  if (!card) return;
+  card.querySelectorAll("button").forEach((btn) => {
+    btn.disabled = disabled;
   });
 }
 
-async function updateRecStatus(id, newStatus) {
+async function updateRecStatus(id, newStatus, card) {
+  setCardButtonsDisabled(card, true);
   try {
-    const res = await fetch(`${recommendationsApiUrl}/${encodeURIComponent(id)}`, {
+    const result = await apiFetch(`${recommendationsApiUrl}/${encodeURIComponent(id)}`, {
       method: "PATCH",
-      headers: { "content-type": "application/json" },
       body: JSON.stringify({ status: newStatus }),
     });
-    const result = await res.json();
-    if (!res.ok) throw new Error(result.message || `HTTP ${res.status}`);
     const idx = recommendations.findIndex((r) => r.id === id);
     if (idx !== -1) {
       recommendations[idx] = result.item;
       renderRecommendations();
     }
   } catch (err) {
+    setCardButtonsDisabled(card, false);
     alert(`更新状态失败: ${err.message}`);
   }
 }
 
-async function deleteRec(id) {
+async function deleteRec(id, card) {
   if (!confirm("确定删除这条推荐记录吗？")) return;
+  setCardButtonsDisabled(card, true);
   try {
-    const res = await fetch(`${recommendationsApiUrl}/${encodeURIComponent(id)}`, {
+    await apiFetch(`${recommendationsApiUrl}/${encodeURIComponent(id)}`, {
       method: "DELETE",
     });
-    const result = await res.json();
-    if (!res.ok) throw new Error(result.message || `HTTP ${res.status}`);
     recommendations = recommendations.filter((r) => r.id !== id);
     renderRecommendations();
   } catch (err) {
+    setCardButtonsDisabled(card, false);
     alert(`删除失败: ${err.message}`);
   }
 }
@@ -733,10 +936,17 @@ if (recFilterGroup) {
 }
 
 loadAdminData();
-loadRefreshStatus().catch((error) => {
-  refreshStatus.textContent = `读取刷新状态失败：${error.message}`;
-});
 loadRecommendations();
-setInterval(loadAdminData, DATA_RELOAD_INTERVAL_MS);
-setInterval(loadRecommendations, DATA_RELOAD_INTERVAL_MS);
-
+let lastAdminLoadAt = Date.now();
+function loadAdminDataIfVisible() {
+  if (document.hidden || authPaused) return;
+  lastAdminLoadAt = Date.now();
+  loadAdminData();
+  loadRecommendations();
+}
+setInterval(loadAdminDataIfVisible, DATA_RELOAD_INTERVAL_MS);
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && !authPaused && Date.now() - lastAdminLoadAt >= DATA_RELOAD_INTERVAL_MS) {
+    loadAdminDataIfVisible();
+  }
+});

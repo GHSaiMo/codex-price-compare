@@ -7,6 +7,7 @@ const sortButton = document.querySelector("#sortButton");
 const includeOutOfStock = document.querySelector("#includeOutOfStock");
 const searchInput = document.querySelector("#searchInput");
 const shopFilter = document.querySelector("#shopFilter");
+const searchRow = document.querySelector(".toolbar-row-search");
 const backToTop = document.querySelector("#backToTop");
 const shareButton = document.querySelector("#shareButton");
 const shareOverlay = document.querySelector("#shareOverlay");
@@ -26,6 +27,8 @@ const productsUrl = document.body.dataset.productsUrl || "data/products.json";
 const metaUrl = document.body.dataset.metaUrl || "data/meta.json";
 const DATA_RELOAD_INTERVAL_MS = 3 * 60 * 1000;
 const MAX_VISIBLE_PRICE = 2000;
+const INITIAL_RENDER_CHUNK = 60;
+const NEXT_RENDER_CHUNK = 80;
 const SHARE_VISIBLE_ITEMS = 5;
 const SHARE_IMAGE_WIDTH = 390;
 const SHARE_IMAGE_MAX_HEIGHT = 844;
@@ -41,6 +44,9 @@ const SHARE_QR_INSET = 12;
 const SHARE_TIP_GAP = 28;
 const SHARE_BOTTOM_PAD = 36;
 const defaultSort = "price-asc";
+const zhCollator = typeof Intl !== "undefined" && Intl.Collator
+  ? new Intl.Collator("zh-CN")
+  : { compare: (a, b) => String(a).localeCompare(String(b), "zh-CN") };
 let lastRefreshLabel = "尚未刷新";
 const modeConfigs = {
   gemini: {
@@ -176,9 +182,17 @@ let currentMode = "gemini";
 let currentSubtype = modeConfigs.gemini.defaultSubtype;
 let currentQuery = "";
 let currentShopId = "";
+let autoEnabledOutOfStock = false;
 let shareToastFrame = 0;
 let shareToastTimer = 0;
+let shareCloseTimer = 0;
+let activeShareBlobUrl = null;
+let renderToken = 0;
+let renderChunkFrame = 0;
+let hasRenderedProducts = false;
+let lastProductsSignature = "";
 const expandedGroupKeys = new Set();
+let groupByKey = new Map();
 
 function clearElement(element) {
   while (element.firstChild) {
@@ -186,8 +200,27 @@ function clearElement(element) {
   }
 }
 
+function safeHttpUrl(raw) {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+      return parsed.href;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function isValidPrice(price) {
+  return typeof price === "number" && Number.isFinite(price) && price > 0;
+}
+
 function formatPrice(price) {
-  if (typeof price !== "number") return "价格未知";
+  if (!isValidPrice(price)) return "价格未知";
   return `¥${price.toFixed(price % 1 === 0 ? 0 : 2)}`;
 }
 
@@ -205,9 +238,11 @@ function stockLabel(item) {
 }
 
 function productBrand(item) {
+  if (!item) return null;
   if (item.brand === "gemini" || item.category === "gemini") return "gemini";
   if (item.brand === "grok" || item.category === "grok") return "grok";
-  return "codex";
+  if (item.brand === "codex" || item.category === "codex" || item.category === "sms") return "codex";
+  return null;
 }
 
 function currentModeConfig() {
@@ -257,7 +292,7 @@ function matchesCurrentSelection(
   if (productBrand(item) !== currentMode) return false;
   if (!resolvedSubtypes.includes(itemSubtype)) return false;
   if (itemSubtype !== currentSubtype) return false;
-  if (typeof item.price === "number" && item.price >= MAX_VISIBLE_PRICE) return false;
+  if (typeof item.price === "number" && Number.isFinite(item.price) && item.price >= MAX_VISIBLE_PRICE) return false;
   if (!allowOutOfStock && item.stockStatus === "out_of_stock") return false;
   if (currentShopId && item.sourceId !== currentShopId) return false;
   if (!matchesSearch(item, currentQuery, tokens)) return false;
@@ -273,14 +308,41 @@ function filterProducts(options = {}) {
   );
 }
 
-// 当前标签/模式下没有有货商品、但存在缺货商品时，自动打开“包含缺货”。
-function ensureIncludeOutOfStockFallback() {
-  if (includeOutOfStock.checked) return false;
-  const all = filterProducts({ includeOutOfStock: true });
-  if (all.length === 0) return false;
-  if (all.some((item) => item.stockStatus !== "out_of_stock")) return false;
-  includeOutOfStock.checked = true;
-  return true;
+// 单次遍历完成筛选与“当前标签全缺货时自动展开缺货”判定。
+function collectVisibleItems() {
+  const subtypeValues = currentSubtypeValues();
+  const tokens = searchTokens();
+  const allMatching = [];
+  const inStockMatching = [];
+
+  for (const item of allProducts) {
+    if (!matchesCurrentSelection(item, { includeOutOfStock: true, subtypeValues, tokens })) {
+      continue;
+    }
+    allMatching.push(item);
+    if (item.stockStatus !== "out_of_stock") {
+      inStockMatching.push(item);
+    }
+  }
+
+  if (includeOutOfStock.checked) {
+    return { items: allMatching, inStockCount: inStockMatching.length, autoToggled: false };
+  }
+
+  if (inStockMatching.length === 0 && allMatching.length > 0) {
+    includeOutOfStock.checked = true;
+    autoEnabledOutOfStock = true;
+    return { items: allMatching, inStockCount: 0, autoToggled: true };
+  }
+
+  return { items: inStockMatching, inStockCount: inStockMatching.length, autoToggled: false };
+}
+
+function resetAutoOutOfStock() {
+  if (autoEnabledOutOfStock) {
+    includeOutOfStock.checked = false;
+    autoEnabledOutOfStock = false;
+  }
 }
 
 function ensureSubtypeForMode() {
@@ -299,9 +361,11 @@ function renderSubtypeButtons() {
     button.dataset.subtype = subtype.id;
     button.textContent = subtype.label;
     button.addEventListener("click", () => {
+      if (currentSubtype === subtype.id) return;
       currentSubtype = subtype.id;
+      resetAutoOutOfStock();
       syncSubtypeButtons();
-      writeStateToUrl();
+      writeStateToUrl({ push: true });
       render({ animate: true });
     });
     subtypeGroup.appendChild(button);
@@ -323,6 +387,13 @@ function syncSubtypeButtons() {
     const isActive = button.dataset.subtype === currentSubtype;
     button.classList.toggle("is-active", isActive);
     button.setAttribute("aria-pressed", String(isActive));
+  }
+}
+
+function syncSearchRowVisibility() {
+  if (!searchRow) return;
+  if (currentQuery || currentShopId) {
+    searchRow.hidden = false;
   }
 }
 
@@ -385,7 +456,7 @@ function shopsForCurrentMode() {
   }
   return [...shops.entries()]
     .map(([id, name]) => ({ id, name }))
-    .sort((a, b) => a.name.localeCompare(b.name, "zh-CN"));
+    .sort((a, b) => zhCollator.compare(a.name, b.name));
 }
 
 function syncShopFilter() {
@@ -393,16 +464,18 @@ function syncShopFilter() {
   const shops = shopsForCurrentMode();
   const previous = currentShopId;
   clearElement(shopFilter);
+  const fragment = document.createDocumentFragment();
   const allOption = document.createElement("option");
   allOption.value = "";
   allOption.textContent = "全部店铺";
-  shopFilter.appendChild(allOption);
+  fragment.appendChild(allOption);
   for (const shop of shops) {
     const option = document.createElement("option");
     option.value = shop.id;
     option.textContent = shop.name;
-    shopFilter.appendChild(option);
+    fragment.appendChild(option);
   }
+  shopFilter.appendChild(fragment);
   if (previous && shops.some((shop) => shop.id === previous)) {
     currentShopId = previous;
     shopFilter.value = previous;
@@ -415,14 +488,20 @@ function syncShopFilter() {
 function compareGroupItems(a, b) {
   const stockRank = { in_stock: 0, low_stock: 0, unknown: 1, out_of_stock: 2 };
   const price = (item) => {
-    if (typeof item?.price === "number") return item.price;
+    if (isValidPrice(item?.price)) return item.price;
     return currentSort === "price-desc" ? Number.NEGATIVE_INFINITY : Number.POSITIVE_INFINITY;
   };
-  const priceDiff = currentSort === "price-desc" ? price(b) - price(a) : price(a) - price(b);
-  if (priceDiff !== 0) return priceDiff;
+  const pa = price(a);
+  const pb = price(b);
+  if (pa !== pb) {
+    return currentSort === "price-desc" ? pb - pa : pa - pb;
+  }
   const rankDiff = (stockRank[a?.stockStatus] ?? 1) - (stockRank[b?.stockStatus] ?? 1);
   if (rankDiff !== 0) return rankDiff;
-  const sourceDiff = String(a?.sourceId || a?.sourceName || "").localeCompare(String(b?.sourceId || b?.sourceName || ""), "zh-CN");
+  const sourceDiff = zhCollator.compare(
+    String(a?.sourceId || a?.sourceName || ""),
+    String(b?.sourceId || b?.sourceName || ""),
+  );
   if (sourceDiff !== 0) return sourceDiff;
   return String(a?.url || "").localeCompare(String(b?.url || ""));
 }
@@ -438,12 +517,14 @@ function normalizeGroupKey(title) {
   return normTitle;
 }
 
-function groupProducts(sortedItems) {
+function groupProducts(items) {
   const groups = [];
   const map = new Map();
+  let emptyIndex = 0;
 
-  for (const item of sortedItems) {
-    const key = normalizeGroupKey(item.title);
+  for (const item of items) {
+    const normKey = normalizeGroupKey(item?.title);
+    const key = normKey || `__empty_${emptyIndex++}_${item?.id || item?.sourceId || ""}`;
     let group = map.get(key);
     if (!group) {
       group = {
@@ -458,7 +539,9 @@ function groupProducts(sortedItems) {
   }
 
   for (const group of groups) {
-    group.items.sort(compareGroupItems);
+    if (group.items.length > 1) {
+      group.items.sort(compareGroupItems);
+    }
     group.primary = group.items[0];
   }
 
@@ -468,12 +551,12 @@ function groupProducts(sortedItems) {
 }
 
 function resolveProductUrl(item) {
-  const url = String(item?.url || "").trim();
-  const sourceUrl = String(item?.sourceUrl || "").trim();
-  if (/^https?:\/\/[^\/]+\/?$/i.test(url) && sourceUrl) {
+  const url = safeHttpUrl(item?.url);
+  const sourceUrl = safeHttpUrl(item?.sourceUrl);
+  if (url && /^https?:\/\/[^\/]+\/?$/i.test(url) && sourceUrl) {
     return sourceUrl;
   }
-  return url || sourceUrl || "#";
+  return url || sourceUrl || null;
 }
 
 function createProductCard(item, { isChild = false } = {}) {
@@ -486,24 +569,52 @@ function createProductCard(item, { isChild = false } = {}) {
   price.className = "price";
   price.textContent = formatPrice(item.price);
 
+  const sourceName = item.sourceName || "";
   const source = document.createElement("span");
   source.className = "source-pill";
-  source.textContent = item.sourceName;
-  source.title = item.sourceName;
+  source.textContent = sourceName;
+  source.title = sourceName;
 
   const stock = document.createElement("span");
   stock.className = `stock-pill stock-${item.stockStatus || "unknown"}`;
   stock.textContent = stockLabel(item);
 
   const link = document.createElement("a");
-  link.href = resolveProductUrl(item);
-  link.target = "_blank";
-  link.rel = "noopener noreferrer";
+  const safeHref = resolveProductUrl(item);
+  if (safeHref) {
+    link.href = safeHref;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+  }
   link.textContent = displayProductTitle(item.title);
 
   title.append(link);
   card.append(title, source, stock, price);
   return card;
+}
+
+function groupToggleAriaLabel(isMultiShop, count, expanded) {
+  if (isMultiShop) {
+    return expanded ? "收起其他商家" : `展开全部 ${count} 家商家`;
+  }
+  return expanded ? "收起其他规格" : `展开全部 ${count} 条规格`;
+}
+
+function groupToggleTitleTip(isMultiShop, count, expanded) {
+  if (isMultiShop) {
+    return expanded ? "点击收起商家" : `点击展开查看 ${count} 家商家`;
+  }
+  return expanded ? "点击收起规格" : `点击展开查看 ${count} 条规格`;
+}
+
+function populateGroupChildren(childrenContainer, group) {
+  if (!childrenContainer || childrenContainer.dataset.rendered === "true" || !group) return;
+  const fragment = document.createDocumentFragment();
+  for (let i = 1; i < group.items.length; i++) {
+    fragment.appendChild(createProductCard(group.items[i], { isChild: true }));
+  }
+  childrenContainer.appendChild(fragment);
+  childrenContainer.dataset.rendered = "true";
 }
 
 function createGroupedProductElement(group) {
@@ -513,6 +624,7 @@ function createGroupedProductElement(group) {
 
   const groupContainer = document.createElement("div");
   groupContainer.className = "product-group";
+  groupContainer.dataset.groupKey = group.key;
 
   const isExpanded = expandedGroupKeys.has(group.key);
   if (isExpanded) {
@@ -525,9 +637,12 @@ function createGroupedProductElement(group) {
 
   const title = document.createElement("h2");
   const link = document.createElement("a");
-  link.href = resolveProductUrl(primaryItem);
-  link.target = "_blank";
-  link.rel = "noopener noreferrer";
+  const safeHref = resolveProductUrl(primaryItem);
+  if (safeHref) {
+    link.href = safeHref;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+  }
   link.textContent = displayProductTitle(primaryItem.title);
   title.append(link);
 
@@ -537,33 +652,23 @@ function createGroupedProductElement(group) {
 
   const uniqueShops = new Set(group.items.map((i) => i.sourceId || i.sourceName).filter(Boolean));
   const isMultiShop = uniqueShops.size > 1;
+  const count = isMultiShop ? uniqueShops.size : group.items.length;
   const countLabel = isMultiShop ? `共${uniqueShops.size}家` : `共${group.items.length}条`;
-
-  const getAriaLabel = (expanded) => {
-    if (isMultiShop) {
-      return expanded ? "收起其他商家" : `展开全部 ${uniqueShops.size} 家商家`;
-    }
-    return expanded ? "收起其他规格" : `展开全部 ${group.items.length} 条规格`;
-  };
-
-  const getTitleTip = (expanded) => {
-    if (isMultiShop) {
-      return expanded ? "点击收起商家" : `点击展开查看 ${uniqueShops.size} 家商家`;
-    }
-    return expanded ? "点击收起规格" : `点击展开查看 ${group.items.length} 条规格`;
-  };
 
   const sourceButton = document.createElement("button");
   sourceButton.type = "button";
   sourceButton.className = `source-pill source-pill-toggle ${isExpanded ? "is-expanded" : ""}`;
+  sourceButton.dataset.multiShop = String(isMultiShop);
+  sourceButton.dataset.count = String(count);
   sourceButton.setAttribute("aria-expanded", String(isExpanded));
-  sourceButton.setAttribute("aria-label", getAriaLabel(isExpanded));
-  sourceButton.title = getTitleTip(isExpanded);
+  sourceButton.setAttribute("aria-label", groupToggleAriaLabel(isMultiShop, count, isExpanded));
+  sourceButton.title = groupToggleTitleTip(isMultiShop, count, isExpanded);
 
+  const primarySourceName = primaryItem.sourceName || "";
   const sourceNameSpan = document.createElement("span");
   sourceNameSpan.className = "source-name";
-  sourceNameSpan.textContent = primaryItem.sourceName;
-  sourceNameSpan.title = primaryItem.sourceName;
+  sourceNameSpan.textContent = primarySourceName;
+  sourceNameSpan.title = primarySourceName;
 
   const countBadge = document.createElement("span");
   countBadge.className = "source-badge";
@@ -589,52 +694,56 @@ function createGroupedProductElement(group) {
   const childrenContainer = document.createElement("div");
   childrenContainer.className = "product-group-children";
   childrenContainer.hidden = !isExpanded;
+  childrenContainer.dataset.rendered = "false";
 
-  for (let i = 1; i < group.items.length; i++) {
-    const childCard = createProductCard(group.items[i], { isChild: true });
-    childrenContainer.appendChild(childCard);
+  if (isExpanded) {
+    populateGroupChildren(childrenContainer, group);
   }
-
-  sourceButton.addEventListener("click", (e) => {
-    e.stopPropagation();
-    const currentlyExpanded = expandedGroupKeys.has(group.key);
-    if (currentlyExpanded) {
-      expandedGroupKeys.delete(group.key);
-      groupContainer.classList.remove("is-expanded");
-      sourceButton.classList.remove("is-expanded");
-      sourceButton.setAttribute("aria-expanded", "false");
-      sourceButton.setAttribute("aria-label", getAriaLabel(false));
-      sourceButton.title = getTitleTip(false);
-      childrenContainer.hidden = true;
-    } else {
-      expandedGroupKeys.add(group.key);
-      groupContainer.classList.add("is-expanded");
-      sourceButton.classList.add("is-expanded");
-      sourceButton.setAttribute("aria-expanded", "true");
-      sourceButton.setAttribute("aria-label", getAriaLabel(true));
-      sourceButton.title = getTitleTip(true);
-      childrenContainer.hidden = false;
-    }
-  });
 
   groupContainer.append(primaryCard, childrenContainer);
   return groupContainer;
 }
 
+productList.addEventListener("click", (event) => {
+  const sourceButton = event.target?.closest?.(".source-pill-toggle");
+  if (!sourceButton) return;
+  event.stopPropagation();
+
+  const groupContainer = sourceButton.closest(".product-group");
+  const groupKey = groupContainer?.dataset?.groupKey;
+  if (!groupKey) return;
+
+  const childrenContainer = groupContainer.querySelector(".product-group-children");
+  if (!childrenContainer) return;
+
+  const isMultiShop = sourceButton.dataset.multiShop === "true";
+  const count = Number(sourceButton.dataset.count || 0);
+  const currentlyExpanded = expandedGroupKeys.has(groupKey);
+
+  if (currentlyExpanded) {
+    expandedGroupKeys.delete(groupKey);
+    groupContainer.classList.remove("is-expanded");
+    sourceButton.classList.remove("is-expanded");
+    sourceButton.setAttribute("aria-expanded", "false");
+    sourceButton.setAttribute("aria-label", groupToggleAriaLabel(isMultiShop, count, false));
+    sourceButton.title = groupToggleTitleTip(isMultiShop, count, false);
+    childrenContainer.hidden = true;
+  } else {
+    populateGroupChildren(childrenContainer, groupByKey.get(groupKey));
+    expandedGroupKeys.add(groupKey);
+    groupContainer.classList.add("is-expanded");
+    sourceButton.classList.add("is-expanded");
+    sourceButton.setAttribute("aria-expanded", "true");
+    sourceButton.setAttribute("aria-label", groupToggleAriaLabel(isMultiShop, count, true));
+    sourceButton.title = groupToggleTitleTip(isMultiShop, count, true);
+    childrenContainer.hidden = false;
+  }
+});
+
 function triggerFilterAnimation() {
   productList.classList.remove("is-filtering");
   requestAnimationFrame(() => {
     productList.classList.add("is-filtering");
-  });
-}
-
-function loadImage(src) {
-  return new Promise((resolve, reject) => {
-    const image = new Image();
-    image.crossOrigin = "anonymous";
-    image.onload = () => resolve(image);
-    image.onerror = reject;
-    image.src = src;
   });
 }
 
@@ -708,11 +817,10 @@ function readStateFromUrl() {
 
   if (subtype && currentSubtypeValues().includes(subtype)) {
     currentSubtype = subtype;
-  } else if (params.has(urlStateKeys.subtype) || previousMode !== currentMode) {
-    currentSubtype = currentModeConfig().defaultSubtype;
   } else {
-    ensureSubtypeForMode();
+    currentSubtype = currentModeConfig().defaultSubtype;
   }
+  autoEnabledOutOfStock = false;
   if (stock === "all") {
     includeOutOfStock.checked = true;
   } else {
@@ -739,14 +847,24 @@ function readStateFromUrl() {
     const targetUrl = createShareUrl(currentMode);
     if (targetUrl.origin !== window.location.origin && typeof window.location?.replace === "function") {
       window.location.replace(targetUrl.toString());
+      return true;
     }
   }
+  return false;
 }
 
-function writeStateToUrl() {
-  if (!window.history?.replaceState) return;
+function writeStateToUrl({ push = false } = {}) {
   const url = createShareUrl();
-  window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+  const nextHref = `${url.pathname}${url.search}${url.hash}`;
+  if (push && typeof window.history?.pushState === "function") {
+    const currentHref = `${window.location?.pathname || "/"}${window.location?.search || ""}${window.location?.hash || ""}`;
+    if (nextHref !== currentHref) {
+      window.history.pushState(null, "", nextHref);
+    }
+    return;
+  }
+  if (!window.history?.replaceState) return;
+  window.history.replaceState(null, "", nextHref);
 }
 
 function subtypeForUrl(subtype) {
@@ -762,13 +880,17 @@ function createShareUrl(targetMode = currentMode) {
     url.protocol = target.protocol;
     url.hostname = target.hostname;
     url.port = target.port;
+    url.searchParams.delete(urlStateKeys.mode);
+  } else if (targetMode && targetMode !== "gemini") {
+    url.searchParams.set(urlStateKeys.mode, targetMode);
+  } else {
+    url.searchParams.delete(urlStateKeys.mode);
   }
   if (url.pathname === "/index.html") {
     url.pathname = "/";
   }
 
   const config = modeConfigs[targetMode] || currentModeConfig();
-  url.searchParams.delete(urlStateKeys.mode);
 
   if (currentSubtype && currentSubtype !== config.defaultSubtype) {
     url.searchParams.set(urlStateKeys.subtype, subtypeForUrl(currentSubtype));
@@ -776,7 +898,7 @@ function createShareUrl(targetMode = currentMode) {
     url.searchParams.delete(urlStateKeys.subtype);
   }
 
-  if (includeOutOfStock.checked) {
+  if (includeOutOfStock.checked && !autoEnabledOutOfStock) {
     url.searchParams.set(urlStateKeys.stock, "all");
   } else {
     url.searchParams.delete(urlStateKeys.stock);
@@ -802,20 +924,89 @@ function createQrImage(url) {
   const qr = qrcode(0, "M");
   qr.addData(url.toString());
   qr.make();
-  return loadImage(qr.createDataURL(6, 1));
+  return qr;
 }
 
-function canvasColor(name) {
-  const raw = getComputedStyle(document.body).getPropertyValue(name).trim();
-  if (!raw.includes("light-dark(")) return raw;
-  const probe = document.createElement("span");
-  probe.style.color = `var(${name})`;
-  probe.style.display = "none";
-  document.body.appendChild(probe);
-  const resolved = getComputedStyle(probe).color;
-  probe.remove();
-  return resolved || raw;
+function drawQrOnCanvas(ctx, qr, x, y, size) {
+  const count = qr.getModuleCount();
+  if (!count) return;
+  const quiet = 1;
+  const totalModules = count + quiet * 2;
+  const cellSize = size / totalModules;
+
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(x, y, size, size);
+
+  ctx.fillStyle = "#000000";
+  for (let r = 0; r < count; r++) {
+    for (let c = 0; c < count; c++) {
+      if (qr.isDark(r, c)) {
+        const left = x + Math.floor((c + quiet) * cellSize * 2) / 2;
+        const top = y + Math.floor((r + quiet) * cellSize * 2) / 2;
+        const right = x + Math.ceil((c + quiet + 1) * cellSize * 2) / 2;
+        const bottom = y + Math.ceil((r + quiet + 1) * cellSize * 2) / 2;
+        ctx.fillRect(left, top, right - left, bottom - top);
+      }
+    }
+  }
 }
+
+const SHARE_PALETTE_VARS = [
+  "--bg",
+  "--panel",
+  "--panel-muted",
+  "--out-panel",
+  "--text",
+  "--muted",
+  "--line",
+  "--accent",
+  "--warn",
+];
+let cachedCanvasPaletteKey = "";
+let cachedCanvasPalette = null;
+
+function resolveCanvasPalette() {
+  const themeKey = `${document.documentElement?.dataset?.theme || ""}|${document.body?.dataset?.theme || ""}|${window.matchMedia?.("(prefers-color-scheme: dark)")?.matches ? "dark" : "light"}`;
+  if (cachedCanvasPalette && cachedCanvasPaletteKey === themeKey) {
+    return cachedCanvasPalette;
+  }
+
+  const bodyStyle = getComputedStyle(document.body);
+  const palette = {};
+  const probes = [];
+  const container = document.createElement("div");
+  container.style.display = "none";
+
+  for (const name of SHARE_PALETTE_VARS) {
+    const raw = bodyStyle.getPropertyValue(name).trim();
+    if (raw && !raw.includes("light-dark(")) {
+      palette[name] = raw;
+    } else {
+      const probe = document.createElement("span");
+      probe.style.color = `var(${name})`;
+      container.appendChild(probe);
+      probes.push({ name, probe, raw });
+    }
+  }
+
+  if (probes.length > 0) {
+    document.body.appendChild(container);
+    for (const entry of probes) {
+      const resolved = getComputedStyle(entry.probe).color;
+      palette[entry.name] = resolved || entry.raw;
+    }
+    container.remove();
+  }
+
+  cachedCanvasPaletteKey = themeKey;
+  cachedCanvasPalette = palette;
+  return palette;
+}
+
+window.addEventListener("themechange", () => {
+  cachedCanvasPaletteKey = "";
+  cachedCanvasPalette = null;
+});
 
 function roundRect(ctx, x, y, width, height, radius) {
   ctx.beginPath();
@@ -839,12 +1030,19 @@ function fillRoundRect(ctx, x, y, width, height, radius, fillStyle, strokeStyle)
 }
 
 function truncateCanvasText(ctx, text, maxWidth) {
-  if (ctx.measureText(text).width <= maxWidth) return text;
-  let output = text;
-  while (output.length > 1 && ctx.measureText(`${output}...`).width > maxWidth) {
-    output = output.slice(0, -1);
+  const value = String(text || "");
+  if (ctx.measureText(value).width <= maxWidth) return value;
+  let low = 1;
+  let high = value.length;
+  while (low < high) {
+    const mid = (low + high + 1) >> 1;
+    if (ctx.measureText(`${value.slice(0, mid)}...`).width <= maxWidth) {
+      low = mid;
+    } else {
+      high = mid - 1;
+    }
   }
-  return `${output}...`;
+  return `${value.slice(0, low)}...`;
 }
 
 function getShareImageHeight(itemCount) {
@@ -866,9 +1064,10 @@ function lockShareImageSize(imageHeight = SHARE_IMAGE_MAX_HEIGHT) {
   shareImage.style.height = `${height}px`;
 }
 
-function showShareToast() {
+function showShareToast(message = "正在生成分享图片") {
   cancelAnimationFrame(shareToastFrame);
   clearTimeout(shareToastTimer);
+  shareToast.textContent = message;
   shareToast.hidden = false;
   shareToastFrame = requestAnimationFrame(() => {
     shareToastFrame = 0;
@@ -889,14 +1088,37 @@ function hideShareToast() {
   }, 160);
 }
 
-async function createShareSnapshotImage() {
-  const items = sortProducts(filterProducts());
-  const groups = groupProducts(items);
+function revokeShareBlobUrl() {
+  if (activeShareBlobUrl) {
+    URL.revokeObjectURL(activeShareBlobUrl);
+    activeShareBlobUrl = null;
+  }
+}
+
+function canvasToBlobUrl(canvas) {
+  return new Promise((resolve, reject) => {
+    if (typeof canvas.toBlob !== "function") {
+      reject(new Error("当前浏览器不支持生成分享图片"));
+      return;
+    }
+    canvas.toBlob((blob) => {
+      if (!blob) {
+        reject(new Error("生成分享图片失败"));
+        return;
+      }
+      resolve(URL.createObjectURL(blob));
+    }, "image/png");
+  });
+}
+
+async function createShareSnapshotImage(prepared = null) {
+  const items = prepared ? prepared.items : filterProducts();
+  const groups = prepared ? prepared.groups : groupProducts(items);
   const visibleGroups = groups.slice(0, SHARE_VISIBLE_ITEMS);
   const imageHeight = getShareImageHeight(visibleGroups.length);
   const modeConfig = currentModeConfig();
   const subtypeText = currentSubtypeLabel();
-  const qr = await createQrImage(createShareUrl());
+  const qr = createQrImage(createShareUrl());
   const scale = 2;
   const canvas = document.createElement("canvas");
   canvas.width = SHARE_IMAGE_WIDTH * scale;
@@ -904,15 +1126,16 @@ async function createShareSnapshotImage() {
   const ctx = canvas.getContext("2d");
   ctx.scale(scale, scale);
 
-  const bg = canvasColor("--bg");
-  const panel = canvasColor("--panel");
-  const panelMuted = canvasColor("--panel-muted");
-  const outPanel = canvasColor("--out-panel");
-  const text = canvasColor("--text");
-  const muted = canvasColor("--muted");
-  const line = canvasColor("--line");
-  const accent = canvasColor("--accent");
-  const warn = canvasColor("--warn");
+  const palette = resolveCanvasPalette();
+  const bg = palette["--bg"];
+  const panel = palette["--panel"];
+  const panelMuted = palette["--panel-muted"];
+  const outPanel = palette["--out-panel"];
+  const text = palette["--text"];
+  const muted = palette["--muted"];
+  const line = palette["--line"];
+  const accent = palette["--accent"];
+  const warn = palette["--warn"];
 
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, SHARE_IMAGE_WIDTH, imageHeight);
@@ -955,9 +1178,8 @@ async function createShareSnapshotImage() {
     const countLabel = group.items.length > 1
       ? (isMultiShop ? `共${uniqueShops.size}家` : `共${group.items.length}条`)
       : "";
-    const subText = countLabel
-      ? `${item.sourceName} · ${countLabel} · ${stockLabel(item)}`
-      : `${item.sourceName} · ${stockLabel(item)}`;
+    const subParts = [item.sourceName || "", countLabel, stockLabel(item)].filter(Boolean);
+    const subText = subParts.join(" · ");
 
     ctx.fillStyle = muted;
     ctx.font = "13px Inter, system-ui, sans-serif";
@@ -997,11 +1219,11 @@ async function createShareSnapshotImage() {
   }
 
   fillRoundRect(ctx, qrX, qrY, SHARE_QR_SIZE, SHARE_QR_SIZE, 10, "#ffffff", line);
-  ctx.drawImage(
+  drawQrOnCanvas(
+    ctx,
     qr,
     qrX + SHARE_QR_INSET,
     qrY + SHARE_QR_INSET,
-    SHARE_QR_SIZE - SHARE_QR_INSET * 2,
     SHARE_QR_SIZE - SHARE_QR_INSET * 2,
   );
 
@@ -1011,22 +1233,32 @@ async function createShareSnapshotImage() {
 
   ctx.fillStyle = panelMuted;
   ctx.fillRect(0, imageHeight - 1, SHARE_IMAGE_WIDTH, 1);
-  return { dataUrl: canvas.toDataURL("image/png"), height: imageHeight };
+  const blobUrl = await canvasToBlobUrl(canvas);
+  return { blobUrl, height: imageHeight };
 }
 
 async function openShareOverlay() {
+  clearTimeout(shareCloseTimer);
+  shareCloseTimer = 0;
+
   const image = shareImage.querySelector("img");
   shareButton.disabled = true;
   shareButton.setAttribute("aria-busy", "true");
   image.removeAttribute("src");
-  const previewItemCount = Math.min(groupProducts(sortProducts(filterProducts())).length, SHARE_VISIBLE_ITEMS);
+  revokeShareBlobUrl();
+
+  const items = filterProducts();
+  const groups = groupProducts(items);
+  const previewItemCount = Math.min(groups.length, SHARE_VISIBLE_ITEMS);
   lockShareImageSize(getShareImageHeight(previewItemCount));
-  showShareToast();
+  showShareToast("正在生成分享图片");
 
   try {
-    const snapshot = await createShareSnapshotImage();
+    const snapshot = await createShareSnapshotImage({ items, groups });
+    revokeShareBlobUrl();
+    activeShareBlobUrl = snapshot.blobUrl;
     lockShareImageSize(snapshot.height);
-    image.src = snapshot.dataUrl;
+    image.src = snapshot.blobUrl;
     image.alt = `${currentModeConfig().title}分享截图`;
     hideShareToast();
     shareOverlay.hidden = false;
@@ -1036,7 +1268,11 @@ async function openShareOverlay() {
     });
   } catch (error) {
     console.error(error);
-    hideShareToast();
+    showShareToast(`生成分享图片失败：${error?.message || "请稍后重试"}`);
+    shareToastTimer = setTimeout(() => {
+      shareToastTimer = 0;
+      hideShareToast();
+    }, 2400);
   } finally {
     shareButton.disabled = false;
     shareButton.removeAttribute("aria-busy");
@@ -1044,38 +1280,70 @@ async function openShareOverlay() {
 }
 
 function closeShareOverlay() {
+  clearTimeout(shareCloseTimer);
   shareOverlay.classList.remove("is-visible");
   document.body.classList.remove("is-share-open");
-  setTimeout(() => {
+  shareCloseTimer = setTimeout(() => {
+    shareCloseTimer = 0;
     if (!shareOverlay.classList.contains("is-visible")) {
       shareOverlay.hidden = true;
       shareImage.querySelector("img").removeAttribute("src");
+      revokeShareBlobUrl();
     }
   }, 180);
 }
 
 function render({ animate = false } = {}) {
-  if (ensureIncludeOutOfStockFallback()) {
-    writeStateToUrl();
+  const token = ++renderToken;
+  if (renderChunkFrame) {
+    cancelAnimationFrame(renderChunkFrame);
+    renderChunkFrame = 0;
   }
-  const items = sortProducts(filterProducts());
+
+  const { items, inStockCount } = collectVisibleItems();
   clearElement(productList);
   emptyState.hidden = items.length > 0;
+  hasRenderedProducts = true;
 
-  const inStock = items.filter((item) => item.stockStatus !== "out_of_stock").length;
+  const inStock = inStockCount;
   const outOfStock = items.length - inStock;
   const groups = groupProducts(items);
+  groupByKey = new Map();
+  for (const group of groups) {
+    groupByKey.set(group.key, group);
+  }
+
   if (groups.length < items.length) {
     stats.textContent = `显示 ${groups.length} 款（共 ${items.length} 条）· 有货 ${inStock} · 缺货 ${outOfStock}`;
   } else {
     stats.textContent = `显示 ${items.length} 条 · 有货 ${inStock} · 缺货 ${outOfStock}`;
   }
 
+  const firstEnd = Math.min(groups.length, INITIAL_RENDER_CHUNK);
   const fragment = document.createDocumentFragment();
-  for (const group of groups) {
-    fragment.appendChild(createGroupedProductElement(group));
+  for (let i = 0; i < firstEnd; i++) {
+    fragment.appendChild(createGroupedProductElement(groups[i]));
   }
   productList.appendChild(fragment);
+
+  if (groups.length > firstEnd) {
+    let offset = firstEnd;
+    const appendChunk = () => {
+      renderChunkFrame = 0;
+      if (token !== renderToken) return;
+      const end = Math.min(offset + NEXT_RENDER_CHUNK, groups.length);
+      const chunkFragment = document.createDocumentFragment();
+      for (let i = offset; i < end; i++) {
+        chunkFragment.appendChild(createGroupedProductElement(groups[i]));
+      }
+      productList.appendChild(chunkFragment);
+      offset = end;
+      if (offset < groups.length) {
+        renderChunkFrame = requestAnimationFrame(appendChunk);
+      }
+    };
+    renderChunkFrame = requestAnimationFrame(appendChunk);
+  }
 
   if (animate) triggerFilterAnimation();
 }
@@ -1083,16 +1351,34 @@ function render({ animate = false } = {}) {
 const PRODUCTS_CACHE_KEY = "codex_price_products_cache_v2";
 const META_CACHE_KEY = "codex_price_meta_cache";
 
+function computeProductsSignature(items, generatedAt = "") {
+  if (!Array.isArray(items)) return `0|${generatedAt || ""}`;
+  let hash = 2166136261;
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i];
+    const p = isValidPrice(item?.price) ? Math.round(item.price * 100) : -1;
+    const s = item?.stockStatus ? item.stockStatus.charCodeAt(0) : 0;
+    const t = item?.title ? item.title.length : 0;
+    const u = item?.url ? item.url.length : 0;
+    const sub = item?.subtype ? item.subtype.charCodeAt(0) : 0;
+    const src = item?.sourceName ? item.sourceName.length : 0;
+    hash = Math.imul(hash ^ p ^ (s << 8) ^ (t << 16) ^ (u << 24) ^ (sub << 4) ^ src, 16777619) >>> 0;
+  }
+  return `${generatedAt || ""}|${items.length}|${hash}`;
+}
+
 function restoreLocalCache() {
   try {
     const cachedProductsRaw = localStorage.getItem(PRODUCTS_CACHE_KEY);
     const cachedMetaRaw = localStorage.getItem(META_CACHE_KEY);
+    let cachedGeneratedAt = "";
 
     if (cachedProductsRaw) {
       const parsed = JSON.parse(cachedProductsRaw);
       if (Array.isArray(parsed?.items) && parsed.items.length > 0) {
         allProducts = parsed.items;
         if (parsed.etag) productsEtag = parsed.etag;
+        if (parsed.generatedAt) cachedGeneratedAt = parsed.generatedAt;
       }
     }
     if (cachedMetaRaw) {
@@ -1102,6 +1388,7 @@ function restoreLocalCache() {
     }
 
     if (allProducts.length > 0) {
+      lastProductsSignature = computeProductsSignature(allProducts, cachedGeneratedAt);
       syncShopFilter();
       updateSummary(lastRefreshLabel);
       render();
@@ -1111,11 +1398,11 @@ function restoreLocalCache() {
   }
 }
 
-function saveLocalProductsCache(items, etag) {
+function saveLocalProductsCache(items, etag, generatedAt = "") {
   // 序列化数百 KB 数据会阻塞主线程，推迟到空闲时再写。
   const write = () => {
     try {
-      localStorage.setItem(PRODUCTS_CACHE_KEY, JSON.stringify({ items, etag }));
+      localStorage.setItem(PRODUCTS_CACHE_KEY, JSON.stringify({ items, etag, generatedAt }));
     } catch {
       // Ignore storage quota error
     }
@@ -1147,43 +1434,55 @@ async function loadData() {
 
     const [productsResponse, metaResponse] = await Promise.all([
       fetch(productsUrl, { headers: productsHeaders }),
-      fetch(metaUrl, { headers: metaHeaders }),
+      fetch(metaUrl, { headers: metaHeaders }).catch(() => null),
     ]);
 
-    if (productsResponse.status === 304 && metaResponse.status === 304) {
+    if (productsResponse.status === 304 && metaResponse && metaResponse.status === 304) {
       return;
     }
 
-    let hasUpdate = false;
+    let productsChanged = false;
+    let productsGeneratedAt = "";
     if (productsResponse.status === 200) {
       const newProductsEtag = productsResponse.headers.get("etag");
       if (newProductsEtag) productsEtag = newProductsEtag;
       const products = await productsResponse.json();
-      allProducts = Array.isArray(products.items) ? products.items : [];
-      saveLocalProductsCache(allProducts, productsEtag);
-      hasUpdate = true;
+      const nextItems = Array.isArray(products.items) ? products.items : [];
+      productsGeneratedAt = products.generatedAt || "";
+      const nextSignature = computeProductsSignature(nextItems, productsGeneratedAt);
+      if (nextSignature !== lastProductsSignature || !hasRenderedProducts) {
+        allProducts = nextItems;
+        lastProductsSignature = nextSignature;
+        productsChanged = true;
+      } else {
+        allProducts = nextItems;
+      }
+      saveLocalProductsCache(nextItems, productsEtag, productsGeneratedAt);
     } else if (productsResponse.status !== 304) {
       throw new Error(`products HTTP ${productsResponse.status}`);
     }
 
     let time = null;
-    if (metaResponse.status === 200) {
+    if (metaResponse && metaResponse.status === 200) {
       const newMetaEtag = metaResponse.headers.get("etag");
       if (newMetaEtag) metaEtag = newMetaEtag;
-      const meta = await metaResponse.json();
-      time = meta.generatedAt ? new Date(meta.generatedAt).toLocaleString("zh-CN") : "尚未刷新";
+      const meta = await metaResponse.json().catch(() => ({}));
+      const effectiveTs = meta?.generatedAt || productsGeneratedAt || null;
+      time = effectiveTs ? new Date(effectiveTs).toLocaleString("zh-CN") : "尚未刷新";
       lastRefreshLabel = time;
       saveLocalMetaCache(meta, metaEtag, time);
-      hasUpdate = true;
-    } else if (metaResponse.status !== 304) {
-      throw new Error(`meta HTTP ${metaResponse.status}`);
+    } else if (productsGeneratedAt) {
+      time = new Date(productsGeneratedAt).toLocaleString("zh-CN");
+      lastRefreshLabel = time;
     }
 
-    if (hasUpdate) {
+    if (productsChanged || !hasRenderedProducts) {
       syncShopFilter();
       if (time) updateSummary(time);
       else updateSummary();
       render();
+    } else if (time) {
+      updateSummary(time);
     }
   } catch (error) {
     if (allProducts.length === 0) {
@@ -1209,11 +1508,12 @@ function setMode(mode, { animate = true } = {}) {
   currentMode = mode;
   // 切换品牌时回到该模式默认标签，例如 Grok 默认 Plus。
   currentSubtype = currentModeConfig().defaultSubtype;
+  resetAutoOutOfStock();
   syncModeButtons();
   syncModeChrome();
   renderSubtypeButtons();
   syncShopFilter();
-  writeStateToUrl();
+  writeStateToUrl({ push: true });
   // 已有商品数据时直接重绘；同时刷新摘要中的模式计数。
   if (allProducts.length > 0) {
     updateSummary();
@@ -1235,6 +1535,7 @@ sortButton.addEventListener("click", () => {
 });
 
 includeOutOfStock.addEventListener("change", () => {
+  autoEnabledOutOfStock = false;
   writeStateToUrl();
   render({ animate: true });
 });
@@ -1253,6 +1554,20 @@ shopFilter?.addEventListener("change", () => {
   currentShopId = shopFilter.value;
   writeStateToUrl();
   render({ animate: true });
+});
+
+window.addEventListener("popstate", () => {
+  if (readStateFromUrl()) return;
+  syncModeButtons();
+  syncModeChrome();
+  renderSubtypeButtons();
+  syncShopFilter();
+  syncSortButton();
+  syncSearchRowVisibility();
+  if (allProducts.length > 0) {
+    updateSummary();
+  }
+  render({ animate: false });
 });
 
 function syncBackToTop() {
@@ -1311,23 +1626,26 @@ window.addEventListener(
   { passive: true },
 );
 
-readStateFromUrl();
-syncModeButtons();
-syncModeChrome();
-renderSubtypeButtons();
-syncSortButton();
-syncBackToTop();
-writeStateToUrl();
-restoreLocalCache();
-loadData();
-let lastLoadAt = Date.now();
-const loadDataIfVisible = () => {
-  if (document.hidden) return;
-  lastLoadAt = Date.now();
+const isRedirecting = readStateFromUrl();
+if (!isRedirecting) {
+  syncModeButtons();
+  syncModeChrome();
+  renderSubtypeButtons();
+  syncSortButton();
+  syncBackToTop();
+  syncSearchRowVisibility();
+  writeStateToUrl();
+  restoreLocalCache();
   loadData();
-};
-setInterval(loadDataIfVisible, DATA_RELOAD_INTERVAL_MS);
-// 标签页隐藏时不轮询；回到前台且数据已过期时立即补一次。
-document.addEventListener("visibilitychange", () => {
-  if (!document.hidden && Date.now() - lastLoadAt >= DATA_RELOAD_INTERVAL_MS) loadDataIfVisible();
-});
+  let lastLoadAt = Date.now();
+  const loadDataIfVisible = () => {
+    if (document.hidden) return;
+    lastLoadAt = Date.now();
+    loadData();
+  };
+  setInterval(loadDataIfVisible, DATA_RELOAD_INTERVAL_MS);
+  // 标签页隐藏时不轮询；回到前台且数据已过期时立即补一次。
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && Date.now() - lastLoadAt >= DATA_RELOAD_INTERVAL_MS) loadDataIfVisible();
+  });
+}

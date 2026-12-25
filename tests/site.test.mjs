@@ -14,6 +14,8 @@ const sourceSortApp = await readFile(new URL("source-sort.js", root), "utf8");
 const packageJson = JSON.parse(await readFile(new URL("package.json", root), "utf8"));
 const server = await readFile(new URL("server.mjs", root), "utf8");
 const styles = await readFile(new URL("styles.css", root), "utf8");
+const themeInitApp = await readFile(new URL("theme-init.js", root), "utf8");
+const fxApp = await readFile(new URL("fx.js", root), "utf8");
 const recApp = await readFile(new URL("recommend.js", root), "utf8");
 
 assert.match(html, /data-products-url="data\/products\.json"/);
@@ -159,7 +161,12 @@ assert.match(app, /const visibleGroups = groups\.slice\(0, SHARE_VISIBLE_ITEMS\)
 assert.match(app, /另有 \$\{remaining\} \$\{unit\}商品可以查看/);
 assert.match(app, /const SHARE_MORE_ROW_HEIGHT = 48;/);
 assert.match(app, /fillRoundRect\(ctx, SHARE_ROW_X, moreRowY, SHARE_ROW_WIDTH, SHARE_MORE_ROW_HEIGHT, 8, panel, line\)/);
-assert.match(app, /return \{ dataUrl: canvas\.toDataURL\("image\/png"\), height: imageHeight \};/);
+assert.match(app, /return \{ blobUrl, height: imageHeight \};/);
+assert.match(app, /canvas\.toBlob/);
+assert.match(app, /URL\.createObjectURL/);
+assert.match(app, /URL\.revokeObjectURL/);
+assert.match(app, /qr\.isDark\(r, c\)/);
+assert.doesNotMatch(app, /toDataURL|createDataURL/);
 assert.match(app, /lockShareImageSize\(snapshot\.height\)/);
 assert.match(app, /lockShareImageSize\(getShareImageHeight\(previewItemCount\)\)/);
 assert.doesNotMatch(app, /qrserver\.com/);
@@ -182,23 +189,31 @@ assert.match(app, /expandedGroupKeys/);
 assert.match(app, /source-pill-toggle/);
 assert.match(app, /product-group-children/);
 {
-  const createElem = () => ({
-    dataset: {},
-    classList: { add() {}, remove() {}, toggle() {} },
-    appendChild() {},
-    append() {},
-    setAttribute() {},
-    removeAttribute() {},
-    addEventListener() {},
-    querySelectorAll: () => [],
-  });
+  const createElem = (tag = "div") => {
+    const children = [];
+    return {
+      tagName: tag.toUpperCase(),
+      dataset: {},
+      children,
+      classList: { add() {}, remove() {}, toggle() {} },
+      appendChild(c) { children.push(c); return c; },
+      append(...nodes) { children.push(...nodes); },
+      setAttribute() {},
+      removeAttribute() {},
+      addEventListener() {},
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      get firstChild() { return children[0] || null; },
+      removeChild(c) { const idx = children.indexOf(c); if (idx >= 0) children.splice(idx, 1); },
+    };
+  };
   const sandbox = {
     document: {
       querySelector: () => createElem(),
       querySelectorAll: () => [],
-      createElement: () => createElem(),
-      createElementNS: () => createElem(),
-      createDocumentFragment: () => createElem(),
+      createElement: (tag) => createElem(tag),
+      createElementNS: (_ns, tag) => createElem(tag),
+      createDocumentFragment: () => createElem("fragment"),
       body: { dataset: {}, classList: { add() {}, remove() {} } },
       addEventListener() {},
     },
@@ -247,7 +262,7 @@ assert.match(app, /product-group-children/);
   assert.equal(groupsDesc[1].primary.price, 40);
   assert.deepEqual(JSON.parse(JSON.stringify(groupsDesc[1].items.map((i) => i.price))), [40, 30]);
 
-  // 链接回退测试：母站根域名自动回退到店铺链接
+  // 链接回退测试：母站根域名自动回退到店铺链接，并拦截危险协议
   assert.equal(
     sandbox.resolveProductUrl({ url: "https://pay.ldxp.cn", sourceUrl: "https://pay.ldxp.cn/shop/test" }),
     "https://pay.ldxp.cn/shop/test",
@@ -260,6 +275,87 @@ assert.match(app, /product-group-children/);
     sandbox.resolveProductUrl({ url: "https://pay.ldxp.cn/item/abc", sourceUrl: "https://pay.ldxp.cn/shop/test" }),
     "https://pay.ldxp.cn/item/abc",
   );
+  assert.equal(sandbox.safeHttpUrl("javascript:alert(1)"), null);
+  assert.equal(sandbox.safeHttpUrl("  JAVASCRIPT:alert(1)"), null);
+  assert.equal(sandbox.safeHttpUrl("data:text/html,<script>alert(1)</script>"), null);
+  assert.equal(sandbox.safeHttpUrl("vbscript:msgbox(1)"), null);
+  assert.equal(sandbox.safeHttpUrl("https://example.com/item"), "https://example.com/item");
+  assert.equal(
+    sandbox.resolveProductUrl({ url: "javascript:alert(1)", sourceUrl: "https://pay.ldxp.cn/shop/test" }),
+    "https://pay.ldxp.cn/shop/test",
+  );
+  assert.equal(
+    sandbox.resolveProductUrl({ url: "javascript:alert(1)", sourceUrl: "data:text/html,evil" }),
+    null,
+  );
+  assert.equal(sandbox.resolveProductUrl({ url: "", sourceUrl: "" }), null);
+
+  // productBrand 回归：other / unknown / 无品牌商品返回 null，不污染 Codex
+  assert.equal(sandbox.productBrand({ brand: "gemini", category: "gemini" }), "gemini");
+  assert.equal(sandbox.productBrand({ brand: "grok", category: "grok" }), "grok");
+  assert.equal(sandbox.productBrand({ brand: "codex", category: "codex" }), "codex");
+  assert.equal(sandbox.productBrand({ category: "sms" }), "codex");
+  assert.equal(sandbox.productBrand({ brand: "other", category: "other", subtype: "unknown" }), null);
+  assert.equal(sandbox.productBrand({ subtype: "unknown" }), null);
+  assert.equal(sandbox.productBrand({}), null);
+
+  // 异常价格 (NaN / <=0 / Infinity / null) 格式化与排序回归
+  assert.equal(sandbox.formatPrice(Number.NaN), "价格未知");
+  assert.equal(sandbox.formatPrice(0), "价格未知");
+  assert.equal(sandbox.formatPrice(-5), "价格未知");
+  assert.equal(sandbox.formatPrice(Number.POSITIVE_INFINITY), "价格未知");
+  assert.equal(sandbox.formatPrice(null), "价格未知");
+  assert.equal(sandbox.formatPrice(99.5), "¥99.50");
+  assert.equal(sandbox.formatPrice(100), "¥100");
+
+  const weirdPriceItems = [
+    { title: "Bad NaN", price: Number.NaN, sourceName: "S1", stockStatus: "in_stock" },
+    { title: "Bad Zero", price: 0, sourceName: "S2", stockStatus: "in_stock" },
+    { title: "Bad Neg", price: -10, sourceName: "S3", stockStatus: "in_stock" },
+    { title: "Good 50", price: 50, sourceName: "S4", stockStatus: "in_stock" },
+    { title: "Good 20", price: 20, sourceName: "S5", stockStatus: "in_stock" },
+  ];
+  vm.runInContext('currentSort = "price-asc"', sandbox);
+  const sortedWeirdAsc = sandbox.sortProducts(weirdPriceItems);
+  assert.equal(sortedWeirdAsc[0].title, "Good 20");
+  assert.equal(sortedWeirdAsc[1].title, "Good 50");
+  vm.runInContext('currentSort = "price-desc"', sandbox);
+  const sortedWeirdDesc = sandbox.sortProducts(weirdPriceItems);
+  assert.equal(sortedWeirdDesc[0].title, "Good 50");
+  assert.equal(sortedWeirdDesc[1].title, "Good 20");
+  vm.runInContext('currentSort = "price-asc"', sandbox);
+
+  // 空标题商品分组键不碰撞回归
+  const emptyTitleGroups = sandbox.groupProducts([
+    { id: "a", title: "", price: 10, sourceName: "Shop A", stockStatus: "in_stock" },
+    { id: "b", title: "【请看店铺公告】   ", price: 20, sourceName: "Shop B", stockStatus: "in_stock" },
+    { title: "", price: 30, sourceName: "Shop C", stockStatus: "in_stock" },
+  ]);
+  assert.equal(emptyTitleGroups.length, 3);
+  assert.equal(new Set(emptyTitleGroups.map((g) => g.key)).size, 3);
+
+  // 危险链接卡片不设置 href/target，且折叠分组默认不构建隐藏子卡片 DOM
+  const evilCard = sandbox.createProductCard({
+    title: "Evil",
+    url: "javascript:alert(1)",
+    sourceUrl: "data:text/html,x",
+    price: 10,
+    sourceName: "Shop",
+    stockStatus: "in_stock",
+  });
+  const evilLink = evilCard.children[0].children[0];
+  assert.equal(evilLink.href, undefined);
+  assert.equal(evilLink.target, undefined);
+
+  const groupedEl = sandbox.createGroupedProductElement(groupsAsc[1]);
+  const childrenBox = groupedEl.children[1];
+  assert.equal(childrenBox.className, "product-group-children");
+  assert.equal(childrenBox.dataset.rendered, "false");
+  assert.equal(childrenBox.children.length, 0);
+  sandbox.populateGroupChildren(childrenBox, groupsAsc[1]);
+  assert.equal(childrenBox.dataset.rendered, "true");
+  assert.equal(childrenBox.children.length, 1); // DocumentFragment containing 2 child cards
+  assert.equal(childrenBox.children[0].children.length, 2);
 
   // URL subtype 格式测试：Gemini 新方案A (gmail/pro/family/5x/20x) 及旧链接兼容
   assert.equal(sandbox.subtypeForUrl("gmail"), "gmail");
@@ -427,15 +523,15 @@ assert.match(app, /product-group-children/);
   assert.equal(getCurrentSubtype(), "plus");
   assert.equal(sandbox.createShareUrl().toString(), "https://grok.jiuge.space/");
 
-  // 历史带 ?mode= 链接在子域名下自动静默跳转到目标子域并剥离 mode=
+  // 历史带 ?mode= 链接在子域名下自动静默跳转到目标子域并剥离 mode=，且返回 true 短路启动
   sandbox.window.location.hostname = "codex.jiuge.space";
   sandbox.window.location.origin = "https://codex.jiuge.space";
   sandbox.window.location.href = "https://codex.jiuge.space/?mode=gemini&type=5x";
   sandbox.window.location.search = "?mode=gemini&type=5x";
-  sandbox.readStateFromUrl();
+  assert.equal(sandbox.readStateFromUrl(), true);
   assert.equal(replacedUrls[0], "https://gemini.jiuge.space/?type=5x");
 
-  // 本地 127.0.0.1 无子域时原地切换不触发整页跳转
+  // 本地 127.0.0.1 无子域时原地切换不触发整页跳转，且 createShareUrl 保留 ?mode=codex / ?mode=grok
   const assignCountBeforeLocal = assignedUrls.length;
   sandbox.window.location = {
     protocol: "http:",
@@ -447,12 +543,52 @@ assert.match(app, /product-group-children/);
     assign(nextUrl) { assignedUrls.push(nextUrl); },
     replace(nextUrl) { replacedUrls.push(nextUrl); },
   };
-  sandbox.readStateFromUrl();
+  assert.equal(sandbox.readStateFromUrl(), false);
   assert.equal(getCurrentMode(), "gemini");
+  assert.equal(sandbox.createShareUrl().toString(), "http://127.0.0.1:49173/");
   sandbox.setMode("codex");
   assert.equal(assignedUrls.length, assignCountBeforeLocal);
   assert.equal(getCurrentMode(), "codex");
   assert.equal(getCurrentSubtype(), "plus");
+  assert.equal(sandbox.createShareUrl().toString(), "http://127.0.0.1:49173/?mode=codex");
+  vm.runInContext('currentSubtype = "pro_5x"', sandbox);
+  assert.equal(sandbox.createShareUrl().toString(), "http://127.0.0.1:49173/?mode=codex&type=5x");
+  sandbox.setMode("grok");
+  assert.equal(sandbox.createShareUrl().toString(), "http://127.0.0.1:49173/?mode=grok");
+
+  // apex jiuge.space 同样保留 ?mode=codex
+  sandbox.window.location = {
+    protocol: "https:",
+    hostname: "jiuge.space",
+    port: "",
+    origin: "https://jiuge.space",
+    href: "https://jiuge.space/",
+    search: "",
+    assign(nextUrl) { assignedUrls.push(nextUrl); },
+    replace(nextUrl) { replacedUrls.push(nextUrl); },
+  };
+  sandbox.readStateFromUrl();
+  sandbox.setMode("codex");
+  assert.equal(sandbox.createShareUrl().toString(), "https://jiuge.space/?mode=codex");
+
+  // 全缺货标签自动开启 includeOutOfStock 后，切回有货标签自动还原（不永久粘滞）
+  vm.runInContext(`
+    allProducts = [
+      { id: "1", brand: "codex", subtype: "free", title: "Out Only", price: 10, stockStatus: "out_of_stock", sourceName: "S1" },
+      { id: "2", brand: "codex", subtype: "plus", title: "In Stock", price: 20, stockStatus: "in_stock", sourceName: "S1" },
+    ];
+    currentMode = "codex";
+    currentSubtype = "free";
+    includeOutOfStock.checked = false;
+    autoEnabledOutOfStock = false;
+    render();
+  `, sandbox);
+  assert.equal(vm.runInContext("includeOutOfStock.checked", sandbox), true);
+  assert.equal(vm.runInContext("autoEnabledOutOfStock", sandbox), true);
+  assert.equal(sandbox.createShareUrl().searchParams.has("stock"), false);
+  vm.runInContext('resetAutoOutOfStock(); currentSubtype = "plus"; render();', sandbox);
+  assert.equal(vm.runInContext("includeOutOfStock.checked", sandbox), false);
+  assert.equal(vm.runInContext("autoEnabledOutOfStock", sandbox), false);
 }
 assert.match(app, /function triggerFilterAnimation/);
 assert.match(app, /render\(\{ animate: true \}\)/);
@@ -664,5 +800,197 @@ assert.match(recApp, /function renderBubble/);
 assert.match(recApp, /cancelBtn\.addEventListener\("click", \(\) => \{\s*renderBubble\(container\);?\s*\}\)/);
 assert.match(recApp, /closeBtn\.addEventListener\("click", \(\) => \{[\s\S]*dismissWidget\(\);?\s*\}\)/);
 assert.match(recApp, /const IDLE_TIMEOUT_MS = 15 \* 1000;/);
+
+// Strict CSP readiness: zero inline <script>, zero inline style=, viewport pinch-zoom enabled, unified ?v=
+for (const [name, doc] of [["index.html", html], ["admin.html", adminHtml], ["sources.html", sourcesHtml]]) {
+  assert.doesNotMatch(doc, /<script(?![^>]*\bsrc=)[^>]*>/i, `${name} must not contain inline <script>`);
+  assert.doesNotMatch(doc, /\sstyle\s*=/i, `${name} must not contain inline style= attributes`);
+  assert.doesNotMatch(doc, /user-scalable=no|maximum-scale=1/i, `${name} must allow pinch zoom`);
+  assert.match(doc, /src="theme-init\.js\?v=20261225-1"/, `${name} must load external theme-init.js`);
+  assert.match(doc, /href="styles\.css\?v=20261225-1"/, `${name} must use unified styles.css cache key`);
+}
+assert.match(adminHtml, /src="theme\.js\?v=20261225-1"/);
+assert.match(styles, /\.rec-summary\s*\{/);
+assert.doesNotMatch(fxApp, /\.innerHTML\s*=/);
+assert.doesNotMatch(recApp, /\.innerHTML\s*=/);
+assert.match(fxApp, /createElementNS\("http:\/\/www\.w3\.org\/2000\/svg",\s*"path"\)/);
+assert.match(themeApp, /; Secure/);
+assert.match(themeApp, /color-theme=\$\{value\}[\s\S]*\$\{secureAttr\}/);
+assert.match(themeInitApp, /color-theme=\(light\|dark\|system\)/);
+assert.match(recApp, /; Secure/);
+assert.match(recApp, /Asia\/Shanghai/);
+assert.match(recApp, /removeEventListener/);
+
+// admin.js & sources.js VM regression tests: safeHttpUrl, disabled source filtering, NaN sparkline, Chinese empty state
+{
+  const makeElem = (tag = "div") => {
+    const attrs = new Map();
+    const children = [];
+    const el = {
+      tagName: tag.toUpperCase(),
+      dataset: {},
+      style: {},
+      children,
+      classList: { add() {}, remove() {}, toggle() {}, contains: () => false },
+      appendChild(child) { children.push(child); return child; },
+      append(...nodes) { children.push(...nodes); },
+      setAttribute(k, v) { attrs.set(k, String(v)); },
+      getAttribute(k) { return attrs.get(k) ?? null; },
+      removeAttribute(k) { attrs.delete(k); },
+      addEventListener() {},
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      get firstChild() { return children[0] || null; },
+      removeChild(c) { const idx = children.indexOf(c); if (idx >= 0) children.splice(idx, 1); },
+    };
+    return el;
+  };
+
+  const adminSandbox = {
+    document: {
+      querySelector: () => makeElem(),
+      querySelectorAll: () => [],
+      createElement: (tag) => makeElem(tag),
+      createElementNS: (_ns, tag) => makeElem(tag),
+      createDocumentFragment: () => makeElem("fragment"),
+      body: { dataset: {} },
+      addEventListener() {},
+      hidden: false,
+    },
+    window: { location: { protocol: "http:", hostname: "127.0.0.1", port: "49174" }, addEventListener() {} },
+    sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    URL,
+    Intl,
+    fetch: () => Promise.resolve({ ok: true, status: 200, headers: { get: () => "application/json" }, json: () => Promise.resolve({}) }),
+    setInterval: () => {},
+    sortSources: (arr) => arr,
+  };
+  vm.createContext(adminSandbox);
+  vm.runInContext(adminApp, adminSandbox);
+
+  assert.equal(adminSandbox.safeHttpUrl("javascript:alert(1)"), null);
+  assert.equal(adminSandbox.safeHttpUrl("data:text/html,1"), null);
+  assert.equal(adminSandbox.safeHttpUrl("vbscript:msgbox(1)"), null);
+  assert.equal(adminSandbox.safeHttpUrl("https://shop.example.com/p/1"), "https://shop.example.com/p/1");
+
+  const badRow = adminSandbox.createProductRow({ title: "Evil", url: "javascript:alert(1)", price: Number.NaN });
+  assert.equal(badRow.href, undefined);
+  assert.equal(badRow.target, undefined);
+
+  const missingUrlRow = adminSandbox.createProductRow({ title: "No URL", price: 0 });
+  assert.equal(missingUrlRow.href, undefined);
+  assert.equal(missingUrlRow.target, undefined);
+
+  const goodRow = adminSandbox.createProductRow({ title: "OK", url: "https://shop.example.com/a", price: 25 });
+  assert.equal(goodRow.href, "https://shop.example.com/a");
+  assert.equal(goodRow.target, "_blank");
+  assert.equal(goodRow.rel, "noopener noreferrer");
+
+  assert.equal(adminSandbox.formatPrice(Number.NaN), "价格未知");
+  assert.equal(adminSandbox.formatPrice(0), "价格未知");
+  assert.equal(adminSandbox.formatPrice(-1), "价格未知");
+  assert.equal(adminSandbox.createHistorySparkline({ points: [{ p: Number.NaN }, { p: -5 }, { p: 0 }], low: Number.NaN, high: Number.NaN }), null);
+  assert.match(adminApp, /待审核/);
+  assert.match(adminApp, /已通过/);
+  assert.match(adminApp, /已忽略/);
+
+  const sourcesSandbox = {
+    document: {
+      querySelector: () => makeElem(),
+      createElement: (tag) => makeElem(tag),
+      createDocumentFragment: () => makeElem("fragment"),
+      body: { dataset: {} },
+    },
+    URL,
+    fetch: () => Promise.resolve({ ok: true, json: () => Promise.resolve({ sources: [] }) }),
+    sortSources: (arr) => arr,
+  };
+  vm.createContext(sourcesSandbox);
+  vm.runInContext(sourcesApp, sourcesSandbox);
+
+  assert.equal(sourcesSandbox.safeHttpUrl("javascript:void(0)"), null);
+  assert.equal(sourcesSandbox.safeHttpUrl("data:text/plain,hi"), null);
+  assert.equal(sourcesSandbox.safeHttpUrl("vbscript:foo"), null);
+  assert.equal(sourcesSandbox.safeHttpUrl("http://shop.test/"), "http://shop.test/");
+
+  const badCard = sourcesSandbox.createSourceLinkCard({ name: "Evil", url: "javascript:alert(1)", adapter: "ldxp" });
+  assert.equal(badCard.href, undefined);
+  assert.equal(badCard.target, undefined);
+  const goodCard = sourcesSandbox.createSourceLinkCard({ name: "Good", url: "https://shop.test/x", adapter: "ldxp" });
+  assert.equal(goodCard.href, "https://shop.test/x");
+  assert.equal(goodCard.target, "_blank");
+  assert.equal(goodCard.rel, "noopener noreferrer");
+  assert.match(sourcesApp, /enabled !== false/);
+  assert.doesNotMatch(sourcesApp, /cache:\s*["']no-store["']/);
+
+  // theme-init.js & theme.js VM regression: "system" sentinel clears stale localStorage and sets Secure on HTTPS
+  const makeStorage = (init = {}) => {
+    const map = new Map(Object.entries(init));
+    return {
+      getItem: (k) => (map.has(k) ? map.get(k) : null),
+      setItem: (k, v) => map.set(k, String(v)),
+      removeItem: (k) => map.delete(k),
+    };
+  };
+  const metaTag = { content: "light dark" };
+  const rootEl = { dataset: {}, style: {} };
+  const bodyEl = { dataset: {} };
+  const toggleBtn = {
+    attrs: new Map(),
+    listeners: new Map(),
+    setAttribute(k, v) { this.attrs.set(k, v); },
+    addEventListener(type, fn) { this.listeners.set(type, fn); },
+  };
+  const cookieJar = [];
+  const themeDoc = {
+    cookie: "color-theme=system",
+    documentElement: rootEl,
+    body: bodyEl,
+    querySelector(sel) {
+      if (sel === 'meta[name="color-scheme"]') return metaTag;
+      if (sel === "#themeToggle") return toggleBtn;
+      return null;
+    },
+  };
+  Object.defineProperty(themeDoc, "cookie", {
+    get() { return cookieJar.length ? cookieJar[cookieJar.length - 1] : "color-theme=system"; },
+    set(val) { cookieJar.push(val); },
+  });
+  const staleLs = makeStorage({ "color-theme": "dark" });
+  const themeInitSandbox = {
+    document: themeDoc,
+    localStorage: staleLs,
+    window: {
+      location: { protocol: "https:", hostname: "codex.jiuge.space" },
+      matchMedia: () => ({ matches: false, addEventListener() {} }),
+    },
+  };
+  vm.createContext(themeInitSandbox);
+  vm.runInContext(themeInitApp, themeInitSandbox);
+  assert.equal(staleLs.getItem("color-theme"), null, "system sentinel cookie must clear stale localStorage");
+  assert.equal(metaTag.content, "light dark");
+  assert.equal(rootEl.dataset.theme, "light");
+
+  const themeSandbox = {
+    document: themeDoc,
+    localStorage: makeStorage(),
+    CustomEvent: class CustomEvent { constructor(type, init) { this.type = type; this.detail = init?.detail; } },
+    window: {
+      location: { protocol: "https:", hostname: "codex.jiuge.space" },
+      matchMedia: () => ({ matches: false, addEventListener() {} }),
+      addEventListener() {},
+      dispatchEvent() {},
+    },
+  };
+  vm.createContext(themeSandbox);
+  vm.runInContext(themeApp, themeSandbox);
+  // Click once: light -> dark (writes dark; Secure)
+  toggleBtn.listeners.get("click")();
+  assert.match(cookieJar[cookieJar.length - 1], /^color-theme=dark; domain=\.jiuge\.space;.*; Secure$/);
+  // Click twice: dark -> light (matches system -> writes "system" sentinel; Secure)
+  toggleBtn.listeners.get("click")();
+  assert.match(cookieJar[cookieJar.length - 1], /^color-theme=system; domain=\.jiuge\.space;.*; Secure$/);
+}
+
 
 

@@ -9,7 +9,7 @@ function sharedThemeCookieDomain() {
 
 function readSharedThemeCookie() {
   try {
-    const match = String(document.cookie || "").match(/(?:^|;\s*)color-theme=(light|dark)(?:;|$)/);
+    const match = String(document.cookie || "").match(/(?:^|;\s*)color-theme=(light|dark|system)(?:;|$)/);
     return match ? match[1] : null;
   } catch {
     return null;
@@ -20,11 +20,9 @@ function writeSharedThemeCookie(theme) {
   const domain = sharedThemeCookieDomain();
   if (!domain) return;
   try {
-    if (theme === "light" || theme === "dark") {
-      document.cookie = `color-theme=${theme}; domain=${domain}; path=/; max-age=31536000; SameSite=Lax`;
-    } else {
-      document.cookie = `color-theme=; domain=${domain}; path=/; max-age=0; SameSite=Lax`;
-    }
+    const value = theme === "light" || theme === "dark" ? theme : "system";
+    const secureAttr = window.location?.protocol === "https:" ? "; Secure" : "";
+    document.cookie = `color-theme=${value}; domain=${domain}; path=/; max-age=31536000; SameSite=Lax${secureAttr}`;
   } catch {
     // Ignore cookie errors in restricted contexts.
   }
@@ -36,7 +34,13 @@ function systemTheme() {
 
 function storedTheme() {
   const cookieTheme = sharedThemeCookieDomain() ? readSharedThemeCookie() : null;
-  if (cookieTheme) return cookieTheme;
+  if (cookieTheme === "light" || cookieTheme === "dark") return cookieTheme;
+  if (cookieTheme === "system") {
+    try {
+      localStorage.removeItem("color-theme");
+    } catch {}
+    return null;
+  }
   try {
     const value = localStorage.getItem("color-theme");
     return value === "light" || value === "dark" ? value : null;
@@ -60,10 +64,21 @@ function saveTheme(theme) {
 
 function applyTheme(overrideTheme) {
   const effectiveTheme = overrideTheme ?? systemTheme();
+  const colorSchemeValue = overrideTheme ?? "light dark";
   if (colorSchemeMeta) {
-    colorSchemeMeta.content = overrideTheme ?? "light dark";
+    colorSchemeMeta.content = colorSchemeValue;
   }
-  document.body.dataset.theme = effectiveTheme;
+  if (document.documentElement) {
+    document.documentElement.dataset.theme = effectiveTheme;
+    document.documentElement.style.colorScheme = colorSchemeValue;
+  }
+  if (document.body) {
+    document.body.dataset.theme = effectiveTheme;
+  }
+
+  try {
+    window.dispatchEvent(new CustomEvent("themechange", { detail: { theme: effectiveTheme, override: overrideTheme } }));
+  } catch {}
 
   if (!themeToggle) return;
 

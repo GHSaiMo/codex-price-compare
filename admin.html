@@ -3,18 +3,11 @@
   <head>
     <meta charset="utf-8">
     <meta name="color-scheme" content="light dark">
-    <script>
-      try {
-        const savedTheme = localStorage.getItem("color-theme");
-        if (savedTheme === "light" || savedTheme === "dark") {
-          document.querySelector('meta[name="color-scheme"]').content = savedTheme;
-        }
-      } catch {}
-    </script>
-    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+    <script src="theme-init.js?v=20261225-1"></script>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>后台管理 - Codex比价</title>
     <link rel="icon" href="assets/logo.svg" type="image/svg+xml">
-    <link rel="stylesheet" href="styles.css?v=20260902-1">
+    <link rel="stylesheet" href="styles.css?v=20261225-1">
   </head>
   <body
     data-products-url="data/products.json"
@@ -58,7 +51,7 @@
         <div class="rec-header-row">
           <div>
             <h2>用户推荐链接</h2>
-            <p class="summary" id="recSummary" style="margin: 4px 0 0 0; font-size: 0.85rem; color: var(--muted);">正在读取推荐记录...</p>
+            <p class="summary rec-summary" id="recSummary">正在读取推荐记录...</p>
           </div>
           <div class="rec-filter-group" id="recFilterGroup" role="group" aria-label="推荐状态筛选">
             <button class="rec-filter-btn is-active" type="button" data-status="all">全部</button>
@@ -86,7 +79,8 @@
       <section class="source-list" id="sourceList" aria-label="商户列表"></section>
     </main>
 
-    <script src="source-sort.js?v=20260902-1"></script>
-    <script src="admin.js?v=20260902-1"></script>
+    <script src="theme.js?v=20261225-1" defer></script>
+    <script src="source-sort.js?v=20261225-1" defer></script>
+    <script src="admin.js?v=20261225-1" defer></script>
   </body>
 </html>

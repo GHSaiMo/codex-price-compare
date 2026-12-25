@@ -3,19 +3,11 @@
   <head>
     <meta charset="utf-8">
     <meta name="color-scheme" content="light dark">
-    <script>
-      try {
-        const cookieMatch = String(document.cookie || "").match(/(?:^|;\s*)color-theme=(light|dark)(?:;|$)/);
-        const savedTheme = (cookieMatch && cookieMatch[1]) || localStorage.getItem("color-theme");
-        if (savedTheme === "light" || savedTheme === "dark") {
-          document.querySelector('meta[name="color-scheme"]').content = savedTheme;
-        }
-      } catch {}
-    </script>
-    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+    <script src="theme-init.js?v=20261225-1"></script>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>店铺列表 - Gemini 比价</title>
     <link rel="icon" href="assets/logo.svg" type="image/svg+xml">
-    <link rel="stylesheet" href="styles.css?v=20260902-1">
+    <link rel="stylesheet" href="styles.css?v=20261225-1">
   </head>
   <body data-sources-url="data/sources.json">
     <main class="page-shell">
@@ -44,8 +36,8 @@
       </footer>
     </main>
 
-    <script src="theme.js?v=20261203-1"></script>
-    <script src="source-sort.js?v=20260902-1"></script>
-    <script src="sources.js?v=20260902-1"></script>
+    <script src="theme.js?v=20261225-1" defer></script>
+    <script src="source-sort.js?v=20261225-1" defer></script>
+    <script src="sources.js?v=20261225-1" defer></script>
   </body>
 </html>

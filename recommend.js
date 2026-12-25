@@ -9,6 +9,25 @@
     return host === "jiuge.space" || host.endsWith(".jiuge.space") ? ".jiuge.space" : "";
   }
 
+  function getLocalDateKey(date = new Date()) {
+    try {
+      const parts = new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Asia/Shanghai",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      }).formatToParts(date);
+      const year = parts.find((p) => p.type === "year")?.value;
+      const month = parts.find((p) => p.type === "month")?.value;
+      const day = parts.find((p) => p.type === "day")?.value;
+      if (year && month && day) return `${year}-${month}-${day}`;
+    } catch {}
+    const y = date.getFullYear();
+    const m = String(date.getMonth() + 1).padStart(2, "0");
+    const d = String(date.getDate()).padStart(2, "0");
+    return `${y}-${m}-${d}`;
+  }
+
   function readSharedState(key) {
     try {
       if (sharedCookieDomain()) {
@@ -31,7 +50,8 @@
     const domain = sharedCookieDomain();
     if (!domain) return;
     try {
-      document.cookie = `${key}=${encodeURIComponent(value)}; domain=${domain}; path=/; max-age=31536000; SameSite=Lax`;
+      const secureAttr = window.location?.protocol === "https:" ? "; Secure" : "";
+      document.cookie = `${key}=${encodeURIComponent(value)}; domain=${domain}; path=/; max-age=31536000; SameSite=Lax${secureAttr}`;
     } catch {}
   }
 
@@ -70,8 +90,8 @@
       return false;
     }
 
-    // 3. Naturally ignored: at most once per calendar day
-    const todayStr = new Date().toISOString().slice(0, 10);
+    // 3. Naturally ignored: at most once per calendar day (GMT+8 / local)
+    const todayStr = getLocalDateKey();
     const promptedDate = readSharedState(STORAGE_KEY_PROMPTED);
     if (promptedDate === todayStr && !isDebug()) {
       return false;
@@ -126,6 +146,17 @@
     }, 1000);
   }
 
+  function cleanupIdleListeners() {
+    clearTimeout(idleTimer);
+    clearTimeout(throttleTimeout);
+    idleTimer = null;
+    throttleTimeout = null;
+    activityEvents.forEach((evt) => {
+      window.removeEventListener(evt, onUserActivity);
+    });
+    document.removeEventListener("visibilitychange", handleVisibilityChange);
+  }
+
   activityEvents.forEach((evt) => {
     window.addEventListener(evt, onUserActivity, { passive: true });
   });
@@ -135,13 +166,45 @@
 
   function triggerPrompt() {
     if (isWidgetShown) return;
+    cleanupIdleListeners();
     if (!shouldRun()) return;
 
     isWidgetShown = true;
-    const todayStr = new Date().toISOString().slice(0, 10);
+    const todayStr = getLocalDateKey();
     writeSharedState(STORAGE_KEY_PROMPTED, todayStr);
 
     renderWidget();
+  }
+
+  function clearNode(node) {
+    while (node.firstChild) {
+      node.removeChild(node.firstChild);
+    }
+  }
+
+  function createCloseIcon() {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("width", "14");
+    svg.setAttribute("height", "14");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("fill", "none");
+    svg.setAttribute("stroke", "currentColor");
+    svg.setAttribute("stroke-width", "2.5");
+    svg.setAttribute("stroke-linecap", "round");
+    svg.setAttribute("stroke-linejoin", "round");
+    svg.setAttribute("aria-hidden", "true");
+    const l1 = document.createElementNS("http://www.w3.org/2000/svg", "line");
+    l1.setAttribute("x1", "18");
+    l1.setAttribute("y1", "6");
+    l1.setAttribute("x2", "6");
+    l1.setAttribute("y2", "18");
+    const l2 = document.createElementNS("http://www.w3.org/2000/svg", "line");
+    l2.setAttribute("x1", "6");
+    l2.setAttribute("y1", "6");
+    l2.setAttribute("x2", "18");
+    l2.setAttribute("y2", "18");
+    svg.append(l1, l2);
+    return svg;
   }
 
   function renderWidget() {
@@ -157,23 +220,39 @@
   }
 
   function renderBubble(container) {
-    container.innerHTML = `
-      <div class="recommend-bubble" id="recommendBubble" role="region" aria-label="推荐店铺气泡">
-        <button class="recommend-bubble-btn" id="recommendOpenBtn" type="button">
-          <span class="recommend-bubble-icon" aria-hidden="true">💡</span>
-          <span class="recommend-bubble-text">发现好店？推荐给我们</span>
-        </button>
-        <button class="recommend-bubble-close" id="recommendBlockBtn" type="button" title="不再提示" aria-label="不再提示">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-            <line x1="18" y1="6" x2="6" y2="18"></line>
-            <line x1="6" y1="6" x2="18" y2="18"></line>
-          </svg>
-        </button>
-      </div>
-    `;
+    clearNode(container);
 
-    const openBtn = document.getElementById("recommendOpenBtn");
-    const blockBtn = document.getElementById("recommendBlockBtn");
+    const bubble = document.createElement("div");
+    bubble.className = "recommend-bubble";
+    bubble.id = "recommendBubble";
+    bubble.setAttribute("role", "region");
+    bubble.setAttribute("aria-label", "推荐店铺气泡");
+
+    const openBtn = document.createElement("button");
+    openBtn.className = "recommend-bubble-btn";
+    openBtn.id = "recommendOpenBtn";
+    openBtn.type = "button";
+
+    const icon = document.createElement("span");
+    icon.className = "recommend-bubble-icon";
+    icon.setAttribute("aria-hidden", "true");
+    icon.textContent = "💡";
+
+    const text = document.createElement("span");
+    text.className = "recommend-bubble-text";
+    text.textContent = "发现好店？推荐给我们";
+    openBtn.append(icon, text);
+
+    const blockBtn = document.createElement("button");
+    blockBtn.className = "recommend-bubble-close";
+    blockBtn.id = "recommendBlockBtn";
+    blockBtn.type = "button";
+    blockBtn.title = "不再提示";
+    blockBtn.setAttribute("aria-label", "不再提示");
+    blockBtn.appendChild(createCloseIcon());
+
+    bubble.append(openBtn, blockBtn);
+    container.appendChild(bubble);
 
     blockBtn.addEventListener("click", (e) => {
       e.stopPropagation();
@@ -188,53 +267,82 @@
 
   function renderFormCard(container) {
     const renderTime = Date.now();
-    container.innerHTML = `
-      <div class="recommend-card" id="recommendCard" role="dialog" aria-modal="false" aria-labelledby="recommendCardTitle">
-        <div class="recommend-card-header">
-          <h3 id="recommendCardTitle" class="recommend-card-title">推荐商品 / 店铺链接</h3>
-          <button class="recommend-card-close" id="recommendCardCloseBtn" type="button" title="关闭" aria-label="关闭">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-              <line x1="18" y1="6" x2="6" y2="18"></line>
-              <line x1="6" y1="6" x2="18" y2="18"></line>
-            </svg>
-          </button>
-        </div>
-        <form class="recommend-form" id="recommendForm">
-          <input
-            type="text"
-            name="website_hp"
-            class="recommend-hp-field"
-            tabindex="-1"
-            autocomplete="off"
-            aria-hidden="true"
-          >
-          <div class="recommend-field">
-            <input
-              type="url"
-              id="recommendUrlInput"
-              class="recommend-input"
-              placeholder="https://example.com/shop"
-              required
-              autocomplete="off"
-              spellcheck="false"
-            >
-          </div>
-          <div class="recommend-error-message" id="recommendError" hidden></div>
-          <div class="recommend-card-actions">
-            <button type="button" class="recommend-btn-cancel" id="recommendCancelBtn">取消</button>
-            <button type="submit" class="recommend-btn-submit" id="recommendSubmitBtn">确认推荐</button>
-          </div>
-        </form>
-      </div>
-    `;
+    clearNode(container);
 
-    const form = document.getElementById("recommendForm");
-    const urlInput = document.getElementById("recommendUrlInput");
-    const errorMsg = document.getElementById("recommendError");
-    const submitBtn = document.getElementById("recommendSubmitBtn");
-    const cancelBtn = document.getElementById("recommendCancelBtn");
-    const closeBtn = document.getElementById("recommendCardCloseBtn");
-    const hpInput = container.querySelector(".recommend-hp-field");
+    const card = document.createElement("div");
+    card.className = "recommend-card";
+    card.id = "recommendCard";
+    card.setAttribute("role", "dialog");
+    card.setAttribute("aria-modal", "false");
+    card.setAttribute("aria-labelledby", "recommendCardTitle");
+
+    const header = document.createElement("div");
+    header.className = "recommend-card-header";
+
+    const title = document.createElement("h3");
+    title.id = "recommendCardTitle";
+    title.className = "recommend-card-title";
+    title.textContent = "推荐商品 / 店铺链接";
+
+    const closeBtn = document.createElement("button");
+    closeBtn.className = "recommend-card-close";
+    closeBtn.id = "recommendCardCloseBtn";
+    closeBtn.type = "button";
+    closeBtn.title = "不再提示";
+    closeBtn.setAttribute("aria-label", "不再提示");
+    closeBtn.appendChild(createCloseIcon());
+
+    header.append(title, closeBtn);
+
+    const form = document.createElement("form");
+    form.className = "recommend-form";
+    form.id = "recommendForm";
+
+    const hpInput = document.createElement("input");
+    hpInput.type = "text";
+    hpInput.name = "website_hp";
+    hpInput.className = "recommend-hp-field";
+    hpInput.tabIndex = -1;
+    hpInput.autocomplete = "off";
+    hpInput.setAttribute("aria-hidden", "true");
+
+    const fieldDiv = document.createElement("div");
+    fieldDiv.className = "recommend-field";
+
+    const urlInput = document.createElement("input");
+    urlInput.type = "url";
+    urlInput.id = "recommendUrlInput";
+    urlInput.className = "recommend-input";
+    urlInput.placeholder = "https://example.com/shop";
+    urlInput.required = true;
+    urlInput.autocomplete = "off";
+    urlInput.spellcheck = false;
+    fieldDiv.appendChild(urlInput);
+
+    const errorMsg = document.createElement("div");
+    errorMsg.className = "recommend-error-message";
+    errorMsg.id = "recommendError";
+    errorMsg.hidden = true;
+
+    const actions = document.createElement("div");
+    actions.className = "recommend-card-actions";
+
+    const cancelBtn = document.createElement("button");
+    cancelBtn.type = "button";
+    cancelBtn.className = "recommend-btn-cancel";
+    cancelBtn.id = "recommendCancelBtn";
+    cancelBtn.textContent = "取消";
+
+    const submitBtn = document.createElement("button");
+    submitBtn.type = "submit";
+    submitBtn.className = "recommend-btn-submit";
+    submitBtn.id = "recommendSubmitBtn";
+    submitBtn.textContent = "确认推荐";
+
+    actions.append(cancelBtn, submitBtn);
+    form.append(hpInput, fieldDiv, errorMsg, actions);
+    card.append(header, form);
+    container.appendChild(card);
 
     setTimeout(() => urlInput?.focus(), 80);
 
@@ -266,7 +374,10 @@
       try {
         const res = await fetch("/api/recommendations", {
           method: "POST",
-          headers: { "content-type": "application/json" },
+          headers: {
+            "content-type": "application/json",
+            "x-requested-with": "fetch",
+          },
           body: JSON.stringify({
             url: rawUrl,
             _hp: hpInput?.value || "",
@@ -282,12 +393,17 @@
         // Success: 7 days cool-down
         writeSharedState(STORAGE_KEY_SUBMITTED, String(Date.now()));
 
-        container.innerHTML = `
-          <div class="recommend-success-card">
-            <span class="recommend-success-icon">🎉</span>
-            <span class="recommend-success-text">感谢您的推荐！已收到</span>
-          </div>
-        `;
+        clearNode(container);
+        const successCard = document.createElement("div");
+        successCard.className = "recommend-success-card";
+        const successIcon = document.createElement("span");
+        successIcon.className = "recommend-success-icon";
+        successIcon.textContent = "🎉";
+        const successText = document.createElement("span");
+        successText.className = "recommend-success-text";
+        successText.textContent = "感谢您的推荐！已收到";
+        successCard.append(successIcon, successText);
+        container.appendChild(successCard);
 
         setTimeout(() => {
           dismissWidget();
