@@ -21,6 +21,7 @@ import {
 } from "./src/public-payload.mjs";
 import { readPriceHistory, summarizeHistory } from "./src/price-history.mjs";
 import { reclassifyProductItems, refreshProducts } from "./src/refresh.mjs";
+import { killActivePlaywrightWorkers } from "./src/ldxp-playwright.mjs";
 import { sortProductsForDisplay } from "./src/cleaning.mjs";
 import {
   buildStockWatchView,
@@ -1881,7 +1882,7 @@ export async function syncClassifiedProductsOnStartup(
     if (Array.isArray(products?.items)) {
       const reclassified = reclassifyProductItems(products.items, rules);
       products.items = sortProductsForDisplay(reclassified);
-      await writeJsonAtomic(targetProductsPath, products);
+      await writeJsonAtomic(targetProductsPath, products, { compact: true });
       invalidatePublicCaches();
       await getPublicProducts(targetProductsPath).catch(() => {});
       logWithTimestamp("log", `启动重分类完成：${products.items.length} 条商品已同步最新规则`);
@@ -1922,13 +1923,24 @@ if (isDirectEntry() && process.env.CODEX_NO_LISTEN !== "1") {
     process.exit(1);
   });
 
-  process.on("SIGINT", () => {
+  const shutdown = (signal) => {
+    logWithTimestamp("log", `收到 ${signal}，正在优雅关闭服务...`);
+    if (refreshTimer) {
+      clearTimeout(refreshTimer);
+      refreshTimer = null;
+    }
+    try {
+      killActivePlaywrightWorkers();
+    } catch {
+      // ignore cleanup failures during shutdown
+    }
+    server.close();
+    adminServer.close();
     process.exit(0);
-  });
+  };
 
-  process.on("SIGTERM", () => {
-    process.exit(0);
-  });
+  process.on("SIGINT", () => shutdown("SIGINT"));
+  process.on("SIGTERM", () => shutdown("SIGTERM"));
 
   // 1. 优先立即监听 HTTP 端口，确保外部健康检查（http://127.0.0.1:49173/）秒级通过
   server.listen(PORT, "0.0.0.0", () => {

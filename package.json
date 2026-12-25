@@ -10,8 +10,8 @@
     "dev": "bun --watch server.mjs",
     "refresh": "bun scripts/refresh-products.mjs",
     "refresh:node": "node scripts/refresh-products.mjs",
-    "test": "bun tests/classify.test.mjs && bun tests/refresh.test.mjs && bun tests/stock-watch.test.mjs && bun tests/site.test.mjs && bun tests/recommendations.test.mjs && bun tests/fs-atomic.test.mjs",
-    "test:node": "node tests/classify.test.mjs && node tests/refresh.test.mjs && node tests/stock-watch.test.mjs && node tests/site.test.mjs && node tests/recommendations.test.mjs && node tests/fs-atomic.test.mjs"
+    "test": "bun tests/classify.test.mjs && bun tests/refresh.test.mjs && bun tests/stock-watch.test.mjs && bun tests/site.test.mjs && bun tests/recommendations.test.mjs && bun tests/fs-atomic.test.mjs && bun tests/server-security-perf.test.mjs && bun tests/price-history-and-proxy.test.mjs",
+    "test:node": "node tests/classify.test.mjs && node tests/refresh.test.mjs && node tests/stock-watch.test.mjs && node tests/site.test.mjs && node tests/recommendations.test.mjs && node tests/fs-atomic.test.mjs && node tests/server-security-perf.test.mjs && node tests/price-history-and-proxy.test.mjs"
   },
   "dependencies": {
     "playwright": "^1.60.0",
