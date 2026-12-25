@@ -1,16 +1,18 @@
-import { execFile, spawn } from "node:child_process";
+import { execFile } from "node:child_process";
 import dns from "node:dns/promises";
-import { connect, isIP } from "node:net";
+import { isIP } from "node:net";
 import { promisify } from "node:util";
 
 const execFileAsync = promisify(execFile);
 const DEFAULT_LOCAL_HOST = "127.0.0.1";
 const DEFAULT_LOCAL_PORT = 7891;
-const DEFAULT_REQUEST_ATTEMPTS = 3;
+const DEFAULT_REQUEST_ATTEMPTS = 2;
 const DEFAULT_RETRY_DELAY_MS = 1000;
-const DEFAULT_REQUEST_TIMEOUT_SEC = 30;
+const DEFAULT_REQUEST_TIMEOUT_SEC = 15;
 const DEFAULT_MAX_REDIRECTS = 5;
 const DOH_URL = "https://cloudflare-dns.com/dns-query";
+const DOH_TIMEOUT_MS = 5000;
+const CURL_ALLOWED_PROTOS = "=http,https";
 const PINNED_ADDRESS_ERROR_PATTERNS = [
   /SSL_ERROR_SYSCALL/,
   /SSL_connect/,
@@ -34,6 +36,7 @@ const PROTECTIVE_ERROR_PATTERNS = [
   /http_custom/i,
   /非 JSON/,
   /fetch failed/i,
+  /Proxy timeout/i,
 ];
 
 export function buildFallbackProxyConfig(env = process.env) {
@@ -69,6 +72,7 @@ function nonNegativeInteger(value, fallback) {
 }
 
 export function shouldUseFallbackForError(error) {
+  if (error?.noFallback) return false;
   if (Number.isInteger(error?.status)) {
     return HTTP_FALLBACK_STATUSES.has(error.status);
   }
@@ -111,7 +115,7 @@ export function buildConnectTo(url, ip) {
 
 export function shouldRetryWithPinnedAddress(error) {
   if (Number.isInteger(error?.status)) return false;
-  const message = String(error?.message || error?.stderr || "");
+  const message = String(error?.stderr || error?.message || "");
   return PINNED_ADDRESS_ERROR_PATTERNS.some((pattern) => pattern.test(message));
 }
 
@@ -145,32 +149,44 @@ export async function resolveDohIpv4(hostname, context = null) {
   return ip;
 }
 
-async function lookupDohIpv4(hostname, context = null) {
+export async function lookupDohIpv4(hostname, context = null, { fetchImpl = fetch, timeoutMs = DOH_TIMEOUT_MS } = {}) {
   const url = `${DOH_URL}?name=${encodeURIComponent(hostname)}&type=A`;
   try {
-    const response = await fetch(url, {
+    const response = await fetchImpl(url, {
       headers: { accept: "application/dns-json" },
+      signal: AbortSignal.timeout(timeoutMs),
     });
     if (response.ok) {
       const ip = pickUsableIpv4(await response.json());
       if (ip) return ip;
+    } else {
+      await response.body?.cancel?.().catch(() => {});
     }
   } catch {
     // fall through to proxy curl
   }
 
   if (!context?.config?.proxyUrl || !context.execFileAsync) return null;
+  const curlTimeoutSec = Math.max(1, Math.ceil(timeoutMs / 1000));
   try {
     const { stdout } = await context.execFileAsync("curl", [
       "-sS",
+      "--proto",
+      CURL_ALLOWED_PROTOS,
+      "--proto-redir",
+      CURL_ALLOWED_PROTOS,
       "-m",
-      "15",
+      String(curlTimeoutSec),
       "-x",
       context.config.proxyUrl,
       "-H",
       "accept: application/dns-json",
       url,
-    ], { maxBuffer: 1024 * 1024 });
+    ], {
+      maxBuffer: 1024 * 1024,
+      timeout: timeoutMs + 3000,
+      killSignal: "SIGKILL",
+    });
     return pickUsableIpv4(JSON.parse(stdout));
   } catch {
     return null;
@@ -201,12 +217,83 @@ export function createHttpError(status, url) {
   return error;
 }
 
-function parseJsonResponse(responseBody, url) {
+export function scrubErrorMessage(errorOrMessage, { timeoutSec = DEFAULT_REQUEST_TIMEOUT_SEC } = {}) {
+  if (Number.isInteger(errorOrMessage?.status)) {
+    return `HTTP ${errorOrMessage.status}`;
+  }
+  const rawMessage = typeof errorOrMessage === "string"
+    ? errorOrMessage
+    : `${errorOrMessage?.stderr || ""}\n${errorOrMessage?.message || String(errorOrMessage || "")}`;
+  const text = rawMessage.trim();
+  if (!text) return "请求失败";
+
+  if (/Command failed:\s*(?:curl|ssh)\b/i.test(text) || /\bcurl:\s*\(\d+\)/i.test(text)) {
+    if (errorOrMessage?.killed || /curl:\s*\(28\)|timed? ?out/i.test(text)) {
+      return `Proxy timeout (${timeoutSec}s)`;
+    }
+    if (/curl:\s*\(6\)|Could not resolve/i.test(text)) {
+      return "Proxy DNS error (ENOTFOUND)";
+    }
+    if (/curl:\s*\(7\)|Failed to connect/i.test(text)) {
+      return "Proxy connection failed (ECONNREFUSED)";
+    }
+    if (/curl:\s*\((?:35|52|56)\)|SSL_ERROR_SYSCALL|SSL_connect|TLS connect error|Connection reset|empty reply/i.test(text)) {
+      return "Proxy TLS/connection error (ECONNRESET)";
+    }
+    if (/curl:\s*\(47\)|Maximum \(\d+\) redirects/i.test(text)) {
+      return "Proxy too many redirects";
+    }
+    return "Proxy request failed";
+  }
+
+  let cleaned = text
+    .replace(/Command failed:[^\n]*/gi, "")
+    .replace(/(?:-x|--proxy)\s+(?:'[^']*'|"[^"]*"|\S+)/gi, "[proxy-redacted]")
+    .replace(/--connect-to\s+(?:'[^']*'|"[^"]*"|\S+)/gi, "[connect-to-redacted]")
+    .replace(/\b(?:https?|socks5h?|socks4a?):\/\/[^/\s'"@]+@[^\s'"]+/gi, "[url-redacted]")
+    .replace(/\b(?:socks5h?|socks4a?):\/\/[^\s'"]+/gi, "[proxy-redacted]")
+    .replace(/\b(?:https?):\/\/(?:127\.0\.0\.1|localhost|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}|\[::1\])(?::\d+)?[^\s'"]*/gi, "[internal-url-redacted]")
+    .replace(/\b(?:10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3})(?::\d+)?\b/g, "[internal-ip]")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  if (!cleaned) return "请求失败";
+  return cleaned.slice(0, 240);
+}
+
+function toScrubbedProxyError(error, timeoutSec) {
+  if (Number.isInteger(error?.status)) {
+    const wrapped = new Error(`Proxy HTTP ${error.status}`);
+    wrapped.status = error.status;
+    return wrapped;
+  }
+  const raw = `${error?.stderr || ""}\n${error?.message || String(error || "")}`;
+  let message;
+  if (error?.killed || /curl:\s*\(28\)|timed? ?out/i.test(raw)) {
+    message = `Proxy timeout (${timeoutSec}s)`;
+  } else if (/curl:\s*\(6\)|Could not resolve/i.test(raw)) {
+    message = "Proxy DNS error (ENOTFOUND)";
+  } else if (/curl:\s*\(7\)|Failed to connect/i.test(raw)) {
+    message = "Proxy connection failed (ECONNREFUSED)";
+  } else if (/curl:\s*\((?:35|52|56)\)|SSL_ERROR_SYSCALL|SSL_connect|TLS connect error|Connection reset|empty reply/i.test(raw)) {
+    message = "Proxy TLS/connection error (ECONNRESET)";
+  } else if (/fallback 返回非 JSON/.test(raw)) {
+    message = "fallback 返回非 JSON";
+  } else if (/fallback curl 缺少 HTTP 状态/.test(raw)) {
+    message = "fallback curl 缺少 HTTP 状态";
+  } else {
+    message = scrubErrorMessage(error, { timeoutSec });
+  }
+  const wrapped = new Error(message);
+  if (error?.code) wrapped.code = error.code;
+  return wrapped;
+}
+
+function parseJsonResponse(responseBody) {
   try {
     return JSON.parse(responseBody);
   } catch {
-    const preview = responseBody.replace(/\s+/g, " ").slice(0, 120);
-    throw new Error(`fallback 返回非 JSON: ${String(url)} ${preview}`);
+    throw new Error("fallback 返回非 JSON");
   }
 }
 
@@ -214,30 +301,6 @@ function wait(ms) {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
-}
-
-function canConnect(host, port, timeoutMs = 500) {
-  return new Promise((resolve) => {
-    const socket = connect({ host, port });
-    const done = (result) => {
-      socket.removeAllListeners();
-      socket.destroy();
-      resolve(result);
-    };
-    socket.setTimeout(timeoutMs);
-    socket.once("connect", () => done(true));
-    socket.once("error", () => done(false));
-    socket.once("timeout", () => done(false));
-  });
-}
-
-async function waitForPort(host, port, timeoutMs = 5000) {
-  const startedAt = Date.now();
-  while (Date.now() - startedAt < timeoutMs) {
-    if (await canConnect(host, port)) return true;
-    await wait(100);
-  }
-  return false;
 }
 
 function splitCurlOutput(output) {
@@ -260,46 +323,25 @@ export class FallbackProxyContext {
     this.execFileAsync = dependencies.execFileAsync || execFileAsync;
     this.wait = dependencies.wait || wait;
     this.resolveDohIpv4 = dependencies.resolveDohIpv4 || ((hostname) => resolveDohIpv4(hostname, this));
-    this.child = null;
-    this.ownsTunnel = false;
   }
 
   get enabled() {
     return this.config.enabled === true;
   }
 
-  ensureTunnel() {
-    // 并行刷新时多个请求可能同时触发，共用同一次启动，避免重复 spawn ssh。
-    if (!this.tunnelPromise) {
-      this.tunnelPromise = this.startTunnel().finally(() => {
-        this.tunnelPromise = null;
-      });
-    }
-    return this.tunnelPromise;
+  get timeoutSec() {
+    return positiveInteger(this.config?.timeoutSec, DEFAULT_REQUEST_TIMEOUT_SEC);
   }
 
-  async startTunnel() {
-    if (!this.enabled || !this.config.sshHost) return;
-    if (await canConnect(this.config.localHost, this.config.localPort)) return;
-
-    this.child = spawn("ssh", [
-      "-N",
-      "-D",
-      `${this.config.localHost}:${this.config.localPort}`,
-      this.config.sshHost,
-    ], {
-      stdio: "ignore",
-    });
-    this.ownsTunnel = true;
-
-    const ready = await waitForPort(this.config.localHost, this.config.localPort);
-    if (!ready) {
-      await this.close();
-      throw new Error(`fallback SSH 代理启动失败: ${this.config.sshHost}`);
-    }
+  execOptions() {
+    return {
+      maxBuffer: 20 * 1024 * 1024,
+      timeout: (this.timeoutSec + 5) * 1000,
+      killSignal: "SIGKILL",
+    };
   }
 
-  async runCommand(command, args, options) {
+  async runCommand(command, args, options = this.execOptions()) {
     const attempts = positiveInteger(this.config.requestAttempts, DEFAULT_REQUEST_ATTEMPTS);
     const retryDelayMs = nonNegativeInteger(this.config.retryDelayMs, DEFAULT_RETRY_DELAY_MS);
     let lastError;
@@ -323,9 +365,17 @@ export class FallbackProxyContext {
     connectTo = null,
     maxRedirects = DEFAULT_MAX_REDIRECTS,
   } = {}) {
-    const timeoutSec = positiveInteger(this.config?.timeoutSec, DEFAULT_REQUEST_TIMEOUT_SEC);
+    const timeoutSec = this.timeoutSec;
     const redirects = nonNegativeInteger(maxRedirects, DEFAULT_MAX_REDIRECTS);
-    const args = ["-sS", "-m", String(timeoutSec)];
+    const args = [
+      "-sS",
+      "--proto",
+      CURL_ALLOWED_PROTOS,
+      "--proto-redir",
+      CURL_ALLOWED_PROTOS,
+      "-m",
+      String(timeoutSec),
+    ];
     if (redirects > 0) {
       args.push("-L", "--max-redirs", String(redirects));
       if (method === "POST") args.push("--post301", "--post302");
@@ -341,20 +391,21 @@ export class FallbackProxyContext {
       args.push("-H", `${name}: ${value}`);
     }
     if (method !== "GET") args.push("-X", method);
-    if (body !== null) args.push("--data", body);
+    if (body !== null) args.push("--data-raw", body);
     args.push(String(url));
     return args;
   }
 
   async curlJson(url, options = {}, { attempts } = {}) {
     const args = this.buildCurlArgs(url, options);
+    const execOptions = this.execOptions();
     const exec = attempts === 1
-      ? (command, commandArgs, execOptions) => this.execFileAsync(command, commandArgs, execOptions)
-      : (command, commandArgs, execOptions) => this.runCommand(command, commandArgs, execOptions);
-    const { stdout } = await exec("curl", args, { maxBuffer: 20 * 1024 * 1024 });
+      ? (command, commandArgs, opts) => this.execFileAsync(command, commandArgs, opts)
+      : (command, commandArgs, opts) => this.runCommand(command, commandArgs, opts);
+    const { stdout } = await exec("curl", args, execOptions);
     const { body: responseBody, status } = splitCurlOutput(stdout);
     if (status < 200 || status >= 300) throw createHttpError(status, url);
-    return parseJsonResponse(responseBody, url);
+    return parseJsonResponse(responseBody);
   }
 
   async resolveConnectTo(url) {
@@ -363,29 +414,36 @@ export class FallbackProxyContext {
   }
 
   async fetchJson(url, { method = "GET", headers = {}, body = null, maxRedirects = DEFAULT_MAX_REDIRECTS } = {}) {
-    if (this.config.sshHost) {
-      return this.fetchJsonOverSsh(url, { method, headers, body, maxRedirects });
-    }
-
-    await this.ensureTunnel();
-    const options = { method, headers, body, maxRedirects };
     try {
-      return await this.curlJson(url, options, { attempts: 1 });
+      if (this.config.sshHost) {
+        return await this.fetchJsonOverSsh(url, { method, headers, body, maxRedirects });
+      }
+
+      const options = { method, headers, body, maxRedirects };
+      try {
+        return await this.curlJson(url, options, { attempts: 1 });
+      } catch (error) {
+        if (!shouldRetryWithPinnedAddress(error)) throw error;
+        const connectTo = await this.resolveConnectTo(url);
+        if (connectTo) return await this.curlJson(url, { ...options, connectTo });
+        return await this.curlJson(url, options);
+      }
     } catch (error) {
-      if (!shouldRetryWithPinnedAddress(error)) throw error;
-      const connectTo = await this.resolveConnectTo(url);
-      if (connectTo) return await this.curlJson(url, { ...options, connectTo });
-      return await this.curlJson(url, options);
+      throw toScrubbedProxyError(error, this.timeoutSec);
     }
   }
 
   async fetchJsonOverSsh(url, { method = "GET", headers = {}, body = null, maxRedirects = DEFAULT_MAX_REDIRECTS } = {}) {
-    const timeoutSec = positiveInteger(this.config?.timeoutSec, DEFAULT_REQUEST_TIMEOUT_SEC);
+    const timeoutSec = this.timeoutSec;
     const redirects = nonNegativeInteger(maxRedirects, DEFAULT_MAX_REDIRECTS);
     const args = [
       "curl",
       "--compressed",
       "-sS",
+      "--proto",
+      CURL_ALLOWED_PROTOS,
+      "--proto-redir",
+      CURL_ALLOWED_PROTOS,
       "-m",
       String(timeoutSec),
     ];
@@ -401,32 +459,15 @@ export class FallbackProxyContext {
       args.push("-H", `${name}: ${value}`);
     }
     if (method !== "GET") args.push("-X", method);
-    if (body !== null) args.push("--data", body);
+    if (body !== null) args.push("--data-raw", body);
     args.push(String(url));
 
     const command = args.map(shellQuote).join(" ");
-    const { stdout } = await this.runCommand("ssh", [this.config.sshHost, command], {
-      maxBuffer: 20 * 1024 * 1024,
-    });
+    const { stdout } = await this.runCommand("ssh", [this.config.sshHost, command], this.execOptions());
     const { body: responseBody, status } = splitCurlOutput(stdout);
     if (status < 200 || status >= 300) throw createHttpError(status, url);
-    return parseJsonResponse(responseBody, url);
+    return parseJsonResponse(responseBody);
   }
 
-  async close() {
-    if (!this.child || !this.ownsTunnel) return;
-    const child = this.child;
-    this.child = null;
-    this.ownsTunnel = false;
-    if (child.exitCode !== null || child.signalCode !== null) return;
-
-    await new Promise((resolve) => {
-      child.once("exit", resolve);
-      child.kill("SIGTERM");
-      setTimeout(() => {
-        if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
-        resolve();
-      }, 1000);
-    });
-  }
+  async close() {}
 }

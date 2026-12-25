@@ -1,6 +1,9 @@
 import { readdir, readFile } from "node:fs/promises";
-import { gunzipSync } from "node:zlib";
+import { promisify } from "node:util";
+import { gunzip as gunzipCb } from "node:zlib";
 import { writeJsonAtomic } from "./fs-atomic.mjs";
+
+const gunzipAsync = promisify(gunzipCb);
 
 const DEFAULT_HISTORY = { version: 1, items: {} };
 const HISTORY_RETENTION_MS = 14 * 24 * 60 * 60 * 1000;
@@ -118,11 +121,15 @@ export async function backfillHistoryFromBackups({
   backupDir,
   productIds = [],
   now = new Date(),
+  retentionMs = HISTORY_RETENTION_MS,
   maxFiles = MAX_BACKFILL_FILES,
 } = {}) {
   const data = normalizeHistory(history);
   const ids = [...new Set(productIds.filter(Boolean))];
   if (!backupDir || ids.length === 0) return data;
+
+  const idSet = new Set(ids);
+  const cutoff = now.getTime() - retentionMs;
 
   let names = [];
   try {
@@ -135,27 +142,44 @@ export async function backfillHistoryFromBackups({
 
   const snapshots = names
     .map((name) => ({ name, at: parseBackupNameDate(name) }))
-    .filter((entry) => entry.at)
+    .filter((entry) => entry.at && entry.at.getTime() >= cutoff)
     .sort((a, b) => a.at.getTime() - b.at.getTime());
   const picked = pickEvenlySpaced(snapshots, maxFiles);
+
+  const seenByProduct = new Map();
+  for (const productId of ids) {
+    const series = data.items[productId];
+    const seen = new Set();
+    if (series?.points) {
+      const deduped = [];
+      for (const point of series.points) {
+        if (!point?.t || seen.has(point.t)) continue;
+        seen.add(point.t);
+        deduped.push(point);
+      }
+      series.points = deduped;
+    }
+    seenByProduct.set(productId, seen);
+  }
 
   for (const snapshot of picked) {
     let products;
     try {
       const raw = await readFile(new URL(snapshot.name, backupDir));
       const text = snapshot.name.endsWith(".gz")
-        ? gunzipSync(raw).toString("utf8")
+        ? (await gunzipAsync(raw)).toString("utf8")
         : raw.toString("utf8");
       products = JSON.parse(text)?.items || [];
     } catch {
       continue;
     }
     for (const product of products) {
-      if (!ids.includes(product.id)) continue;
+      if (!product?.id || !idSet.has(product.id)) continue;
       const point = createHistoryPoint(product, snapshot.at);
+      const seen = seenByProduct.get(product.id);
+      if (seen.has(point.t)) continue;
+      seen.add(point.t);
       const series = data.items[product.id] || { points: [] };
-      const last = series.points[series.points.length - 1];
-      if (last && last.t === point.t) continue;
       series.points.push(point);
       data.items[product.id] = series;
     }
@@ -164,9 +188,18 @@ export async function backfillHistoryFromBackups({
   for (const productId of ids) {
     const series = data.items[productId];
     if (!series) continue;
-    series.points.sort((a, b) => String(a.t).localeCompare(String(b.t)));
+    series.points.sort(compareHistoryPoints);
   }
-  return pruneHistory(data, { now, keepIds: ids });
+  return pruneHistory(data, { now, retentionMs });
+}
+
+function compareHistoryPoints(a, b) {
+  const timeA = new Date(a?.t || 0).getTime();
+  const timeB = new Date(b?.t || 0).getTime();
+  if (Number.isFinite(timeA) && Number.isFinite(timeB) && timeA !== timeB) {
+    return timeA - timeB;
+  }
+  return String(a?.t || "").localeCompare(String(b?.t || ""));
 }
 
 function parseBackupNameDate(filename) {

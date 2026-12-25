@@ -1,5 +1,6 @@
-import { readFile, writeFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { loadDotEnv } from "../src/env.mjs";
+import { writeJsonAtomic } from "../src/fs-atomic.mjs";
 
 await loadDotEnv();
 
@@ -29,12 +30,12 @@ async function fetchWithProxy(url, options = {}) {
   const { execFile } = await import("node:child_process");
   const { promisify } = await import("node:util");
   const execFileAsync = promisify(execFile);
-  const args = ["-sS", "-x", proxy, "-m", "20", "-w", "\n__HTTP_STATUS__:%{http_code}"];
+  const args = ["-sS", "--proto", "=http,https", "--proto-redir", "=http,https", "-x", proxy, "-m", "20", "-w", "\n__HTTP_STATUS__:%{http_code}"];
   for (const [key, value] of Object.entries(headers)) args.push("-H", key + ": " + value);
   if (method !== "GET") args.push("-X", method);
-  if (body) args.push("--data-binary", body);
+  if (body) args.push("--data-raw", body);
   args.push(url);
-  const { stdout } = await execFileAsync("curl", args, { maxBuffer: 5000000 });
+  const { stdout } = await execFileAsync("curl", args, { maxBuffer: 5000000, timeout: 25000, killSignal: "SIGKILL" });
   const marker = "\n__HTTP_STATUS__:";
   const index = stdout.lastIndexOf(marker);
   const text = index >= 0 ? stdout.slice(0, index) : stdout;
@@ -240,6 +241,6 @@ if (write) {
   sourcesConfig.sources = sourcesConfig.sources.map((source) => (
     byId.has(source.id) ? { ...source, name: byId.get(source.id) } : source
   ));
-  await writeFile(sourcesPath, JSON.stringify(sourcesConfig, null, 2) + "\n");
+  await writeJsonAtomic(sourcesPath, sourcesConfig);
   console.log("wrote " + updates.length + " source names");
 }

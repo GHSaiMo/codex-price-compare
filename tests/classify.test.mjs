@@ -19,7 +19,12 @@ import {
 
 const root = new URL("../", import.meta.url);
 const rules = JSON.parse(await readFile(new URL("data/rules.json", root), "utf8"));
-const productsData = JSON.parse(await readFile(new URL("data/products.json", root), "utf8"));
+let productsData = null;
+try {
+  productsData = JSON.parse(await readFile(new URL("data/products.json", root), "utf8"));
+} catch (error) {
+  if (error?.code !== "ENOENT") throw error;
+}
 
 assert.deepEqual(
   classifyProduct("Codex接码 ( 美区 ) 单次接码", "只能用于codex登录", rules),
@@ -1132,24 +1137,26 @@ const highPriceLdxp = normalizeLdxpProduct(
   rules,
 );
 assert.equal(highPriceLdxp, null);
-assert.deepEqual(
-  productsData.items
-    .filter((item) => typeof item.price === "number" && item.price >= 2000)
-    .map((item) => ({ url: item.url, price: item.price })),
-  [],
-);
-assert.deepEqual(
-  productsData.items
-    .filter((item) => /claude[\s-]*pro/i.test(item.title || ""))
-    .map((item) => item.url),
-  [],
-);
-assert.deepEqual(
-  productsData.items
-    .filter((item) => isTutorialProduct(item.title || ""))
-    .map((item) => item.url),
-  [],
-);
+if (productsData) {
+  assert.deepEqual(
+    productsData.items
+      .filter((item) => typeof item.price === "number" && item.price >= 2000)
+      .map((item) => ({ url: item.url, price: item.price })),
+    [],
+  );
+  assert.deepEqual(
+    productsData.items
+      .filter((item) => /claude[\s-]*pro/i.test(item.title || ""))
+      .map((item) => item.url),
+    [],
+  );
+  assert.deepEqual(
+    productsData.items
+      .filter((item) => isTutorialProduct(item.title || ""))
+      .map((item) => item.url),
+    [],
+  );
+}
 
 const acg = normalizeAcgProduct(
   {

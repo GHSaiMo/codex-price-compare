@@ -11,14 +11,31 @@ const PRICE_DROP_RATIO = 0.1;
 export function normalizeProductUrl(value) {
   const url = new URL(String(value || "").trim());
   url.hash = "";
-  url.search = "";
+  const kept = [];
+  for (const [key, paramValue] of url.searchParams.entries()) {
+    if (/^utm_/i.test(key)) continue;
+    kept.push([key, paramValue]);
+  }
+  kept.sort(([aKey, aVal], [bKey, bVal]) => aKey.localeCompare(bKey) || aVal.localeCompare(bVal));
+  const nextParams = new URLSearchParams();
+  for (const [key, paramValue] of kept) nextParams.append(key, paramValue);
+  const query = nextParams.toString();
+  url.search = query ? `?${query}` : "";
   url.pathname = url.pathname.replace(/\/+$/u, "") || "/";
   return url.href;
 }
 
+function tryNormalizeProductUrl(value) {
+  try {
+    return normalizeProductUrl(value);
+  } catch {
+    return null;
+  }
+}
+
 export function findProductByUrl(products, url) {
   const targetUrl = normalizeProductUrl(url);
-  return products.find((item) => item?.url && normalizeProductUrl(item.url) === targetUrl) || null;
+  return products.find((item) => item?.url && tryNormalizeProductUrl(item.url) === targetUrl) || null;
 }
 
 export function createStockWatchEntryFromUrl({ products, url, targetPrice = null, now = new Date() }) {
@@ -58,8 +75,11 @@ export async function readStockWatch(path) {
   try {
     const data = JSON.parse(await readFile(path, "utf8"));
     return normalizeWatchData(data);
-  } catch {
-    return structuredClone(DEFAULT_WATCH_DATA);
+  } catch (error) {
+    if (error?.code === "ENOENT") {
+      return structuredClone(DEFAULT_WATCH_DATA);
+    }
+    throw error;
   }
 }
 
@@ -134,7 +154,8 @@ export function buildStockWatchNotificationUpdates({
         missingSince: entry.missingSince || timestamp,
       };
       const changeKey = `gone:${nextEntry.missingSince}`;
-      const canRetry = entry.lastNotifyStatus === "failed" && shouldRetry(entry.updatedAt, now, retryAfterMs);
+      const retryBaseAt = entry.pendingRetry?.failedAt || entry.updatedAt;
+      const canRetry = entry.lastNotifyStatus === "failed" && shouldRetry(retryBaseAt, now, retryAfterMs);
       const alreadyNotified = entry.lastNotifyChangeKey === changeKey && entry.lastNotifyStatus === "sent";
       if ((!entry.missingSince || canRetry) && !alreadyNotified) {
         notifications.push({
@@ -142,7 +163,7 @@ export function buildStockWatchNotificationUpdates({
           entry: nextEntry,
           changes: [{ type: "gone" }],
           changeKey,
-          previous: previous ? publicProductFields(previous) : null,
+          previous: previous ? publicProductFields(previous) : (entry.pendingRetry?.previous || null),
           current: null,
         });
       }
@@ -171,27 +192,41 @@ export function buildStockWatchNotificationUpdates({
       stockStatus: currentStatus,
       stockCount: currentCount,
     }, entry);
-    const changeKey = changes.length > 0
-      ? `${formatChangeKey(changes)}:${timestamp}`
-      : entry.lastNotifyChangeKey || formatSnapshotKey({
-        price: currentPrice,
-        stockStatus: currentStatus,
-        stockCount: currentCount,
-      });
-    const canRetry = entry.lastNotifyStatus === "failed"
-      && changes.length > 0
-      && shouldRetry(entry.updatedAt, now, retryAfterMs);
-    const alreadyNotified = entry.lastNotifyStatus === "sent"
-      && entry.lastNotifyChangeKey === changeKey;
-    if ((changes.length > 0 || canRetry) && !alreadyNotified) {
-      notifications.push({
-        kind: changes[0]?.type || "change",
-        entry: nextEntry,
-        changes,
-        changeKey,
-        previous: previous ? publicProductFields(previous) : null,
-        current: publicProductFields(current),
-      });
+
+    if (changes.length > 0) {
+      const changeKey = formatChangeKey(changes);
+      const alreadyNotified = entry.lastNotifyStatus === "sent"
+        && entry.lastNotifyChangeKey === changeKey;
+      if (!alreadyNotified) {
+        notifications.push({
+          kind: changes[0]?.type || "change",
+          entry: nextEntry,
+          changes,
+          changeKey,
+          previous: previous ? publicProductFields(previous) : null,
+          current: publicProductFields(current),
+        });
+      }
+      return nextEntry;
+    }
+
+    if (entry.lastNotifyStatus === "failed" && entry.pendingRetry) {
+      const retryBaseAt = entry.pendingRetry.failedAt || entry.updatedAt;
+      const retryKey = entry.pendingRetry.changeKey || entry.lastNotifyChangeKey;
+      if (shouldRetry(retryBaseAt, now, retryAfterMs)) {
+        notifications.push({
+          kind: entry.pendingRetry.kind || entry.pendingRetry.changes?.[0]?.type || "change",
+          entry: nextEntry,
+          changes: Array.isArray(entry.pendingRetry.changes) ? entry.pendingRetry.changes : [],
+          changeKey: retryKey || formatSnapshotKey({
+            price: currentPrice,
+            stockStatus: currentStatus,
+            stockCount: currentCount,
+          }),
+          previous: entry.pendingRetry.previous || (previous ? publicProductFields(previous) : null),
+          current: publicProductFields(current),
+        });
+      }
     }
 
     return nextEntry;
@@ -287,18 +322,34 @@ async function sendStockNotification({ items, notification, bridgeUrl, target, n
       lastNotifiedStockStatus: current?.stockStatus || "missing",
       lastNotifiedStockCount: normalizeStockCount(current?.stockCount),
       lastNotifyChangeKey: notification.changeKey,
+      pendingRetry: undefined,
     });
   } catch (error) {
     return updateNotificationStatus(items, entry.productId, {
       lastNotifyStatus: "failed",
       lastNotifyError: error instanceof Error ? error.message : String(error),
       lastNotifyChangeKey: notification.changeKey,
+      pendingRetry: {
+        kind: notification.kind,
+        changes: notification.changes || [],
+        changeKey: notification.changeKey,
+        previous: notification.previous ?? null,
+        current: notification.current ?? null,
+        failedAt: timestamp,
+      },
     });
   }
 }
 
 function updateNotificationStatus(items, productId, fields) {
-  return items.map((entry) => entry.productId === productId ? { ...entry, ...fields } : entry);
+  return items.map((entry) => {
+    if (entry.productId !== productId) return entry;
+    const next = { ...entry, ...fields };
+    if (next.pendingRetry === undefined) {
+      delete next.pendingRetry;
+    }
+    return next;
+  });
 }
 
 function formatNotificationText(notification) {

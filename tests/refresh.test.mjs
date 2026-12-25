@@ -18,6 +18,7 @@ import {
   shouldUseFallbackForError,
 } from "../src/fallback-proxy.mjs";
 import {
+  acquireRefreshLock,
   buildLdxpRefreshPlan,
   buildSourceHealth,
   disableDeadSources,
@@ -27,8 +28,10 @@ import {
   prewarmLdxpSession,
   probeAndRecoverDisabledSources,
   pruneExpiredBackups,
+  pruneLdxpSchedulerState,
   pruneUnknownSourceFailures,
   reclassifyProductItems,
+  releaseRefreshLock,
   requestJson,
   resolveDisabledSourceProbeIntervalMs,
   resolveLdxpFetchMode,
@@ -83,9 +86,9 @@ assert.deepEqual(
     localHost: "127.0.0.1",
     localPort: 7891,
     proxyUrl: "socks5h://127.0.0.1:7891",
-    requestAttempts: 3,
+    requestAttempts: 2,
     retryDelayMs: 1000,
-    timeoutSec: 30,
+    timeoutSec: 15,
   },
 );
 assert.deepEqual(
@@ -418,7 +421,7 @@ assert.deepEqual(
   ["n1", "n2", "n3", "n4", "n5", "n6", "n7", "n8", "n9", "n10"],
 );
 
-// Test multi-host non-core sources: fair round-robin interleaving avoids domain starvation
+// Test multi-host non-core sources: fair per-shop rotation (no small-host bias) and oldest-lastSuccess priority
 const multiHostSources = [
   ...Array.from({ length: 10 }, (_, i) => ({
     id: `a${i + 1}`,
@@ -432,7 +435,7 @@ const multiHostSources = [
 const multiHostRound0 = buildLdxpRefreshPlan({
   sources: multiHostSources,
   state: {
-    hostCursor: 0,
+    nonCoreCursor: 0,
     cursorByHost: {
       "host-a.com": 0,
       "host-b.com": 0,
@@ -441,13 +444,8 @@ const multiHostRound0 = buildLdxpRefreshPlan({
   },
   maxSourcesPerRun: 4,
 });
-// Round 0: starts with host-a.com (a1), then host-b.com (b1), then a2, then b2
-assert.deepEqual(multiHostRound0.sources.map((s) => s.id), ["a1", "b1", "a2", "b2"]);
-assert.equal(multiHostRound0.nextState.hostCursor, 1);
-assert.deepEqual(multiHostRound0.nextState.cursorByHost, {
-  "host-a.com": 2,
-  "host-b.com": 0,
-});
+assert.deepEqual(multiHostRound0.sources.map((s) => s.id), ["a1", "a2", "a3", "a4"]);
+assert.equal(multiHostRound0.nextState.nonCoreCursor, 4);
 assert.equal(multiHostRound0.nextState.cursorByHost["obsolete-host.com"], undefined);
 
 const multiHostRound1 = buildLdxpRefreshPlan({
@@ -455,13 +453,38 @@ const multiHostRound1 = buildLdxpRefreshPlan({
   state: multiHostRound0.nextState,
   maxSourcesPerRun: 4,
 });
-// Round 1: hostCursor=1 starts with host-b.com (b1), then host-a.com (a3), then b2, then a4
-assert.deepEqual(multiHostRound1.sources.map((s) => s.id), ["b1", "a3", "b2", "a4"]);
-assert.equal(multiHostRound1.nextState.hostCursor, 0);
-assert.deepEqual(multiHostRound1.nextState.cursorByHost, {
-  "host-a.com": 4,
-  "host-b.com": 0,
+assert.deepEqual(multiHostRound1.sources.map((s) => s.id), ["a5", "a6", "a7", "a8"]);
+
+const multiHostRound2 = buildLdxpRefreshPlan({
+  sources: multiHostSources,
+  state: multiHostRound1.nextState,
+  maxSourcesPerRun: 4,
 });
+assert.deepEqual(multiHostRound2.sources.map((s) => s.id), ["a9", "a10", "b1", "b2"]);
+assert.equal(multiHostRound2.nextState.nonCoreCursor, 0);
+
+// With lastSuccess populated, oldest-refreshed shops across hosts are prioritized fairly
+const oldestPriorityPlan = buildLdxpRefreshPlan({
+  sources: multiHostSources,
+  state: {
+    lastSuccess: {
+      a1: "2026-05-30T05:00:00.000Z",
+      a2: "2026-05-30T01:00:00.000Z",
+      a3: "2026-05-30T05:00:00.000Z",
+      a4: "2026-05-30T05:00:00.000Z",
+      a5: "2026-05-30T05:00:00.000Z",
+      a6: "2026-05-30T05:00:00.000Z",
+      a7: "2026-05-30T02:00:00.000Z",
+      a8: "2026-05-30T05:00:00.000Z",
+      a9: "2026-05-30T05:00:00.000Z",
+      a10: "2026-05-30T03:00:00.000Z",
+      b1: "2026-05-30T05:30:00.000Z",
+      b2: "2026-05-30T00:30:00.000Z",
+    },
+  },
+  maxSourcesPerRun: 4,
+});
+assert.deepEqual(oldestPriorityPlan.sources.map((s) => s.id), ["b2", "a2", "a7", "a10"]);
 
 assert.deepEqual(
   buildSourceHealth({
@@ -626,7 +649,7 @@ assert.deepEqual(
   {
     source: { url: "https://pay.ldxp.cn/shop/echo_dream", token: "echo_dream" },
     channel: "chrome",
-    headless: false,
+    headless: true,
     manualWaitMs: 30000,
     requestRetryAttempts: 4,
     requestRetryDelayMs: 3000,
@@ -634,6 +657,14 @@ assert.deepEqual(
     remoteCwd: "/root/codex-price-compare",
     userDataDir: ".playwright-ldxp-profile",
   },
+);
+assert.equal(
+  buildLdxpPlaywrightPayload(
+    { url: "https://pay.ldxp.cn/shop/echo_dream", token: "echo_dream" },
+    { id: "local", kind: "local" },
+    { LDXP_PLAYWRIGHT_HEADLESS: "0" },
+  ).headless,
+  false,
 );
 assert.equal(
   buildLdxpPlaywrightPayload(
@@ -954,6 +985,143 @@ assert.deepEqual(
   ["waf", "ok"],
 );
 
+// Repeated failures preserving firstFailedAt and legacy lastSuccess fallback
+assert.equal(shouldDisableFailedSource({
+  message: "HTTP 521",
+  failedAt: "2026-12-25T04:00:00.000Z",
+  firstFailedAt: "2026-12-06T18:31:32.000Z",
+  lastSuccessAt: "2026-12-06T17:00:00.000Z",
+  now: new Date("2026-12-25T05:00:00.000Z"),
+}), true);
+assert.equal(shouldDisableFailedSource({
+  message: "HTTP 521",
+  failedAt: "2026-12-25T04:00:00.000Z",
+  lastSuccessAt: "2026-12-06T18:31:32.000Z",
+  now: new Date("2026-12-25T05:00:00.000Z"),
+}), true);
+assert.equal(shouldDisableFailedSource({
+  message: "HTTP 521",
+  failedAt: "2026-12-25T04:00:00.000Z",
+  firstFailedAt: "2026-12-24T00:00:00.000Z",
+  lastSuccessAt: "2026-12-23T00:00:00.000Z",
+  now: new Date("2026-12-25T05:00:00.000Z"),
+}), false);
+
+const legacyDisabled = disableDeadSources([
+  { id: "dujiao-spark-zone", name: "Spark-zone", adapter: "dujiao", enabled: true, url: "https://spark-zone.org/" },
+  { id: "recent-fail", name: "Recent", adapter: "dujiao", enabled: true, url: "https://recent.example/" },
+], {
+  lastFailures: {
+    "dujiao-spark-zone": { at: "2026-12-25T03:57:54.000Z", message: "HTTP 521" },
+    "recent-fail": { at: "2026-12-25T03:57:54.000Z", firstFailedAt: "2026-12-24T00:00:00.000Z", message: "HTTP 521" },
+  },
+  lastSuccess: {
+    "dujiao-spark-zone": "2026-12-06T18:31:32.000Z",
+    "recent-fail": "2026-12-23T18:00:00.000Z",
+  },
+  now: new Date("2026-12-25T05:00:00.000Z"),
+});
+assert.equal(legacyDisabled.changed, true);
+assert.equal(legacyDisabled.sources.find((s) => s.id === "dujiao-spark-zone").enabled, false);
+assert.equal(legacyDisabled.sources.find((s) => s.id === "recent-fail").enabled, true);
+
+// Stale item expiration (> 7 days unseen/failing)
+assert.deepEqual(
+  mergeProductsWithStaleSourceItems({
+    previousItems: [
+      { id: "dead:1", sourceId: "dead-src", title: "old dead", fetchedAt: "2026-12-10T00:00:00.000Z" },
+      { id: "fresh:1", sourceId: "fresh-src", title: "recent skipped", fetchedAt: "2026-12-24T12:00:00.000Z" },
+    ],
+    currentItems: [],
+    failedSourceIds: new Set(["dead-src", "fresh-src"]),
+    now: new Date("2026-12-25T05:00:00.000Z"),
+    lastSuccess: {
+      "dead-src": "2026-12-10T00:00:00.000Z",
+      "fresh-src": "2026-12-24T12:00:00.000Z",
+    },
+  }).map((item) => item.id),
+  ["fresh:1"],
+);
+
+// Scheduler state hygiene: prune orphans & expired cooldowns
+const prunedScheduler = pruneLdxpSchedulerState({
+  lastSuccess: { keep: "2026-12-25T00:00:00.000Z", orphan: "2026-10-01T00:00:00.000Z" },
+  lastFailures: { keep: { at: "2026-12-25T00:00:00.000Z", message: "HTTP 502" }, orphan: { at: "2026-10-01T00:00:00.000Z", message: "x" } },
+  lastDisabledProbes: { orphan: { at: "2026-10-01T00:00:00.000Z", ok: false } },
+  cooldowns: {
+    "wzyp.cn": { until: "2026-10-09T00:00:00.000Z", reason: "old" },
+    "catfk.com": { until: "2026-12-25T10:00:00.000Z", reason: "active" },
+  },
+  cursorByHost: { "wzyp.cn": 2, "gone.example": 5 },
+}, [
+  { id: "keep", adapter: "ldxp", url: "https://wzyp.cn/shop/keep" },
+  { id: "cat", adapter: "ldxp", url: "https://catfk.com/shop/cat" },
+], new Date("2026-12-25T05:00:00.000Z"));
+assert.deepEqual(Object.keys(prunedScheduler.lastSuccess), ["keep"]);
+assert.deepEqual(Object.keys(prunedScheduler.lastFailures), ["keep"]);
+assert.deepEqual(Object.keys(prunedScheduler.lastDisabledProbes), []);
+assert.deepEqual(Object.keys(prunedScheduler.cooldowns), ["catfk.com"]);
+assert.deepEqual(Object.keys(prunedScheduler.cursorByHost), ["wzyp.cn"]);
+
+// Probe respects fallbackProxy and active ldxp domain cooldowns
+{
+  let receivedProxy = null;
+  const probedInCooldown = [];
+  const fakeProxy = { enabled: true, tag: "proxy-instance" };
+  await probeAndRecoverDisabledSources([
+    { id: "ldxp-cooled", adapter: "ldxp", enabled: false, url: "https://wzyp.cn/shop/cooled" },
+    { id: "dujiao-recover", adapter: "dujiao", enabled: false, url: "https://recover.example/" },
+  ], {
+    schedulerState: {
+      cooldowns: {
+        "wzyp.cn": { until: "2026-12-25T10:00:00.000Z", reason: "WAF" },
+      },
+    },
+    fallbackProxy: fakeProxy,
+    now: new Date("2026-12-25T05:00:00.000Z"),
+    probeFn: async (src, opts) => {
+      probedInCooldown.push(src.id);
+      receivedProxy = opts.fallbackProxy;
+      return true;
+    },
+  });
+  assert.deepEqual(probedInCooldown, ["dujiao-recover"]);
+  assert.equal(receivedProxy, fakeProxy);
+}
+
+// Refresh lockfile acquisition, contention, stale takeover, and release
+{
+  const lockDir = await mkdtemp(join(tmpdir(), "codex-refresh-lock-"));
+  const lockFile = join(lockDir, ".refresh.lock");
+  try {
+    const lock1 = await acquireRefreshLock(lockFile, { now: new Date("2026-12-25T05:00:00.000Z") });
+    await assert.rejects(
+      () => acquireRefreshLock(lockFile, { now: new Date("2026-12-25T05:05:00.000Z") }),
+      /已有刷新任务正在运行/,
+    );
+    // Stale > 30 min takeover succeeds
+    const lock2 = await acquireRefreshLock(lockFile, { now: new Date("2026-12-25T05:31:00.000Z") });
+    // Old owner release must NOT remove lock2!
+    await releaseRefreshLock(lock1);
+    await assert.rejects(
+      () => acquireRefreshLock(lockFile, { now: new Date("2026-12-25T05:32:00.000Z") }),
+      /已有刷新任务正在运行/,
+    );
+    // Dead PID takeover succeeds
+    await writeFile(lockFile, JSON.stringify({ pid: 999999, startedAt: "2026-12-25T05:32:00.000Z", token: "dead" }));
+    const lock3 = await acquireRefreshLock(lockFile, {
+      now: new Date("2026-12-25T05:33:00.000Z"),
+      isPidAlive: () => false,
+    });
+    await releaseRefreshLock(lock3);
+    // Lock file cleanly removed after release
+    const lock4 = await acquireRefreshLock(lockFile, { now: new Date("2026-12-25T05:34:00.000Z") });
+    await releaseRefreshLock(lock4);
+  } finally {
+    await rm(lockDir, { recursive: true, force: true });
+  }
+}
+
 assert.deepEqual(
   pruneUnknownSourceFailures(
     { keep: { message: "x" }, gone: { message: "y" } },
@@ -1209,9 +1377,9 @@ try {
 
 {
   const { runHostGroups, resolveRefreshConcurrency } = await import("../src/refresh.mjs");
-  assert.equal(resolveRefreshConcurrency({}), 4);
+  assert.equal(resolveRefreshConcurrency({}), 6);
   assert.equal(resolveRefreshConcurrency({ REFRESH_CONCURRENCY: "2" }), 2);
-  assert.equal(resolveRefreshConcurrency({ REFRESH_CONCURRENCY: "x" }), 4);
+  assert.equal(resolveRefreshConcurrency({ REFRESH_CONCURRENCY: "x" }), 6);
 
   let active = 0;
   let peak = 0;

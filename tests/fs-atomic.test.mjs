@@ -28,6 +28,25 @@ try {
   const readBack2 = JSON.parse(await readFile(filePathStr, "utf8"));
   assert.deepEqual(readBack2, testData2);
 
+  // Test 3b: writeJsonAtomic compact mode produces single-line compact JSON
+  const compactFile = join(tempDir, "compact.json");
+  const prettyFile = join(tempDir, "pretty.json");
+  const samplePayload = {
+    generatedAt: "2026-12-25T00:00:00.000Z",
+    items: [
+      { id: "a:1", title: "Item 1", price: 12.5, tags: ["codex", "plus"] },
+      { id: "a:2", title: "Item 2", price: 20, tags: ["gemini", "pro"] },
+    ],
+  };
+  await writeJsonAtomic(prettyFile, samplePayload);
+  await writeJsonAtomic(compactFile, samplePayload, { compact: true });
+  const prettyText = await readFile(prettyFile, "utf8");
+  const compactText = await readFile(compactFile, "utf8");
+  assert.ok(prettyText.includes("\n  "), "Default writeJsonAtomic should pretty-print");
+  assert.ok(!compactText.includes("\n"), "Compact writeJsonAtomic should omit newlines/indentation");
+  assert.ok(compactText.length < prettyText.length, "Compact JSON should be smaller than pretty JSON");
+  assert.deepEqual(JSON.parse(compactText), samplePayload);
+
   // Test 4: Concurrent writes and reads never read 0 bytes or corrupted data
   const targetFile = join(tempDir, "concurrent.json");
   await writeJsonAtomic(targetFile, { version: 0, items: [] });

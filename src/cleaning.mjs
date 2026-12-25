@@ -9,11 +9,16 @@ export function textOf(value) {
 }
 
 export function stripHtml(value) {
-  return textOf(value)
+  const raw = textOf(value);
+  if (!raw) return "";
+  if (!raw.includes("<") && !raw.includes("&nbsp;") && !raw.includes("&NBSP;")) {
+    return raw.replace(/\s+/g, " ").trim();
+  }
+  return raw
     .replace(/<script[\s\S]*?<\/script>/gi, " ")
     .replace(/<style[\s\S]*?<\/style>/gi, " ")
     .replace(/<[^>]+>/g, " ")
-    .replace(/&nbsp;/g, " ")
+    .replace(/&nbsp;/gi, " ")
     .replace(/\s+/g, " ")
     .trim();
 }
@@ -46,42 +51,78 @@ function normalizeTermLower(term) {
   return cached;
 }
 
+const RE_TERM_GO = /(^|[^a-z0-9])go(?=$|[^a-z0-9])/;
+const RE_TERM_GRO = /(^|[^a-z0-9])gro(?=[^a-z]|$)/;
+const RE_TERM_GOR = /(^|[^a-z0-9])gor(?=\s*(?:plus|premium|permium|super|ultra|ulltra|ulrta|heavy|hevey|free|普号|白号|bot|build|cdk|月卡|充值|代充))/;
+const RE_TERM_GROK = /(^|[^a-z0-9])(grok|gork|gr0k)/;
+const RE_TERM_G2OK = /(^|[^a-z0-9])g2ok(?=$|[^a-z0-9]|\d)/;
+const RE_TERM_GROOK = /(^|[^a-z0-9])grook(?=$|[^a-z0-9]|\d)/;
+const RE_TERM_GRK = /(^|[^a-z0-9])grk(?=$|[^a-z0-9]|\d)/;
+const RE_TERM_XAI = /(^|[^a-z0-9])xai(?=$|[^a-z0-9])/;
+const RE_TERM_G_ROK = /(^|[^a-z0-9])g[\s._/-]+r[\s._/-]*[o02][\s._/-]*(?:k|\(k\)|\*)(?=$|[^a-z0-9]|\d)/;
+const RE_TERM_MUSE = /(^|[^a-z0-9])muse(?=[^a-z]|$)/;
+const RE_TERM_GOOGLE_PRO = /(?:google|谷歌)\s*pro(?=$|[^a-z])/;
+
+export function sanitizeHttpUrl(value, fallback = null) {
+  const raw = String(value || "").trim();
+  if (raw) {
+    try {
+      const parsed = new URL(raw);
+      if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+        return parsed.href;
+      }
+    } catch {
+      // ignore invalid URL
+    }
+  }
+  if (fallback && fallback !== value) {
+    return sanitizeHttpUrl(fallback, null);
+  }
+  return null;
+}
+
+const SPECIAL_TERM_REGEXES = new Map([
+  ["go", RE_TERM_GO],
+  ["gro", RE_TERM_GRO],
+  ["gor", RE_TERM_GOR],
+  ["grok", RE_TERM_GROK],
+  ["gork", RE_TERM_GROK],
+  ["gr0k", RE_TERM_GROK],
+  ["g2ok", RE_TERM_G2OK],
+  ["grook", RE_TERM_GROOK],
+  ["grk", RE_TERM_GRK],
+  ["xai", RE_TERM_XAI],
+  ["g rok", RE_TERM_G_ROK],
+  ["g r o k", RE_TERM_G_ROK],
+  ["muse", RE_TERM_MUSE],
+  ["google pro", RE_TERM_GOOGLE_PRO],
+  ["谷歌pro", RE_TERM_GOOGLE_PRO],
+  ["谷歌 pro", RE_TERM_GOOGLE_PRO],
+]);
+
+const compiledTermsCache = new WeakMap();
+
+function getCompiledTerms(terms) {
+  let compiled = compiledTermsCache.get(terms);
+  if (compiled) return compiled;
+  compiled = new Array(terms.length);
+  for (let i = 0; i < terms.length; i += 1) {
+    const raw = terms[i];
+    const lower = raw.toLowerCase();
+    compiled[i] = {
+      raw,
+      lower,
+      regex: SPECIAL_TERM_REGEXES.get(lower) || null,
+    };
+  }
+  compiledTermsCache.set(terms, compiled);
+  return compiled;
+}
+
 function includesNormalizedTerm(normalizedHaystack, term) {
   const normalizedTerm = normalizeTermLower(term);
-  // go 需要完整词边界，避免 google / good 误命中。
-  if (normalizedTerm === "go") {
-    return /(^|[^a-z0-9])go(?=$|[^a-z0-9])/.test(normalizedHaystack);
-  }
-  // gro 限制右侧边界不能直接接英文单词，避免 group / grow / gross 等词误命中。
-  if (normalizedTerm === "gro") {
-    return /(^|[^a-z0-9])gro(?=[^a-z]|$)/.test(normalizedHaystack);
-  }
-  // gor 仅在紧跟 Grok 套餐/业务词时命中，避免 category / algorithm 等普通英文误伤。
-  if (normalizedTerm === "gor") {
-    return /(^|[^a-z0-9])gor(?=\s*(?:plus|premium|permium|super|ultra|ulltra|ulrta|heavy|hevey|free|普号|白号|bot|build|cdk|月卡|充值|代充))/.test(normalizedHaystack);
-  }
-  // grok / gork / gr0k 限制边界，保留 grok4.5 这类标题与错拼别名。
-  if (normalizedTerm === "grok" || normalizedTerm === "gork" || normalizedTerm === "gr0k") {
-    return /(^|[^a-z0-9])(grok|gork|gr0k)/.test(normalizedHaystack);
-  }
-  if (normalizedTerm === "g2ok" || normalizedTerm === "grook" || normalizedTerm === "grk") {
-    return new RegExp(`(^|[^a-z0-9])${normalizedTerm}(?=$|[^a-z0-9]|\\d)`).test(normalizedHaystack);
-  }
-  if (normalizedTerm === "xai") {
-    return /(^|[^a-z0-9])xai(?=$|[^a-z0-9])/.test(normalizedHaystack);
-  }
-  // 规避变体：G rok / G r o k / g r 0 k / g.rok / g.r.o.k 等带空格或符号拼写
-  if (normalizedTerm === "g rok" || normalizedTerm === "g r o k") {
-    return /(^|[^a-z0-9])g[\s._/-]+r[\s._/-]*[o02][\s._/-]*(?:k|\(k\)|\*)(?=$|[^a-z0-9]|\d)/.test(normalizedHaystack);
-  }
-  // muse 限制右侧边界不能直接接英文字母，避免 museum / amused 等误伤，但允许 Muse0-30亿 等数字后缀
-  if (normalizedTerm === "muse") {
-    return /(^|[^a-z0-9])muse(?=[^a-z]|$)/.test(normalizedHaystack);
-  }
-  // google pro / 谷歌pro 限制 pro 右侧边界，避免 google profile / google proxy 误命中。
-  if (normalizedTerm === "google pro" || normalizedTerm === "谷歌pro" || normalizedTerm === "谷歌 pro") {
-    return /(?:google|谷歌)\s*pro(?=$|[^a-z])/.test(normalizedHaystack);
-  }
+  const regex = SPECIAL_TERM_REGEXES.get(normalizedTerm);
+  if (regex) return regex.test(normalizedHaystack);
   return normalizedHaystack.includes(normalizedTerm);
 }
 
@@ -90,20 +131,27 @@ function includesTerm(haystack, term) {
 }
 
 function matchedTerms(haystack, terms) {
+  if (!terms || terms.length === 0) return [];
   const normalizedHaystack = normalizeHaystack(haystack);
+  const compiled = getCompiledTerms(terms);
   const matches = [];
-  for (let i = 0; i < terms.length; i += 1) {
-    const term = terms[i];
-    if (includesNormalizedTerm(normalizedHaystack, term)) {
-      matches.push(term);
+  for (let i = 0; i < compiled.length; i += 1) {
+    const entry = compiled[i];
+    if (entry.regex ? entry.regex.test(normalizedHaystack) : normalizedHaystack.includes(entry.lower)) {
+      matches.push(entry.raw);
     }
   }
   return matches;
 }
 
 function hasAnyNormalizedTerm(normalizedHaystack, terms) {
-  for (let i = 0; i < terms.length; i += 1) {
-    if (includesNormalizedTerm(normalizedHaystack, terms[i])) return true;
+  if (!terms || terms.length === 0) return false;
+  const compiled = getCompiledTerms(terms);
+  for (let i = 0; i < compiled.length; i += 1) {
+    const entry = compiled[i];
+    if (entry.regex ? entry.regex.test(normalizedHaystack) : normalizedHaystack.includes(entry.lower)) {
+      return true;
+    }
   }
   return false;
 }
@@ -851,8 +899,7 @@ function classifyGeminiProduct(titleText, descriptionText, rules) {
     return buildResult("other", "unknown", 0, [], []);
   }
 
-  const exclusionMatches = matchedTerms(combined, rules.geminiExclusionTerms || [])
-    .filter((term) => matchedTerms(titleOnly, [term]).length > 0);
+  const exclusionMatches = matchedTerms(titleOnly, rules.geminiExclusionTerms || []);
   if (exclusionMatches.length > 0) {
     return buildResult(
       "other",
@@ -1126,8 +1173,11 @@ function classifyCodexProduct(titleText, descriptionText, rules, precomputed = n
 
   const anchorMatches = precomputed ? precomputed.anchorMatches : matchedTerms(combined, rules.anchorTerms || []);
   const freeUpgradePurposeMatch = matchFreeUpgradePurpose(titleOnly);
-  const cleanedDescForNegation = stripHypotheticalPlusContext(descriptionText);
-  const nonPlusNegationMatch = matchNonPlusNegation(titleOnly) || matchNonPlusNegation(cleanedDescForNegation);
+  const titleNonPlusMatch = matchNonPlusNegation(titleOnly);
+  let nonPlusNegationMatch = titleNonPlusMatch;
+  if (!nonPlusNegationMatch && descriptionText && /(?:plus|puls)/i.test(descriptionText)) {
+    nonPlusNegationMatch = matchNonPlusNegation(stripHypotheticalPlusContext(descriptionText));
+  }
   const freeTitleHintMatch = Boolean(freeUpgradePurposeMatch || nonPlusNegationMatch);
 
   if (anchorMatches.length === 0 && !freeTitleHintMatch) {
@@ -1217,14 +1267,71 @@ function normalizeManualMatchText(str) {
   return cached;
 }
 
-export function matchManualOverride(title, rules = {}, context = {}, precomputedTitleText = null) {
-  const manualOverrides = rules?.manualOverrides;
-  if (!manualOverrides || typeof manualOverrides !== "object") return null;
+const manualOverrideIndexCache = new WeakMap();
 
-  const titleText = precomputedTitleText !== null ? precomputedTitleText : stripHtml(title);
-  const normalizedTitle = normalizeManualMatchText(titleText);
-  const url = context?.url ? String(context.url).trim() : "";
-  const id = context?.id ? String(context.id).trim() : "";
+function buildManualOverrideResult(category, subtype, entryObj, target) {
+  if (category === "other") {
+    return buildResult(
+      "other",
+      subtype || "unknown",
+      0,
+      [],
+      [entryObj?.reason || `命中手工维护排除名单: ${target}`],
+    );
+  }
+
+  const brand = entryObj?.brand || (category === "grok" ? "grok" : (category === "gemini" ? "gemini" : "codex"));
+  const tags = entryObj?.tags || (category === "codex" ? [subtype] : (category === "sms" ? ["codex", "sms"] : [category, subtype]));
+  let durationDays = entryObj?.durationDays ?? null;
+  let durationLabel = entryObj?.durationLabel ?? null;
+
+  if (durationDays == null && durationLabel == null) {
+    if (category === "gemini") {
+      if (subtype === "gmail") { durationDays = null; durationLabel = "Gmail"; }
+      else if (subtype === "m3" || subtype === "m1") { durationDays = 90; durationLabel = "3M"; }
+      else if (subtype === "m6") { durationDays = 180; durationLabel = "6M"; }
+      else if (subtype === "m12") { durationDays = 365; durationLabel = "12M"; }
+      else if (subtype === "m24" || subtype === "m18") { durationDays = 730; durationLabel = "24M"; }
+    } else if (category === "grok") {
+      if (subtype === "free") { durationDays = null; durationLabel = "Free"; }
+      else if (subtype === "m1") { durationDays = 30; durationLabel = "1M"; }
+      else if (subtype === "m3") { durationDays = 90; durationLabel = "3M"; }
+      else if (subtype === "m12") { durationDays = 365; durationLabel = "12M"; }
+    }
+  }
+
+  return buildResult(
+    category,
+    subtype,
+    entryObj?.confidence ?? 1.0,
+    tags,
+    [entryObj?.reason || `命中手工维护白名单: ${category}/${subtype}`],
+    {
+      brand,
+      durationDays,
+      durationLabel,
+      ...(entryObj?.bypassPriceFloor ? { bypassPriceFloor: true } : {}),
+    },
+  );
+}
+
+function cloneOverrideResult(result) {
+  return {
+    ...result,
+    tags: [...result.tags],
+    matchReasons: [...result.matchReasons],
+  };
+}
+
+function getManualOverrideIndex(manualOverrides) {
+  let index = manualOverrideIndexCache.get(manualOverrides);
+  if (index) return index;
+
+  const byTitle = new Map();
+  const byId = new Map();
+  const byExactUrl = new Map();
+  const urlRules = [];
+  let order = 0;
 
   // 手工排除黑名单 (other) 始终优先于各类白名单，避免同商品冲突时排除失效
   const orderedCategories = [
@@ -1239,79 +1346,93 @@ export function matchManualOverride(title, rules = {}, context = {}, precomputed
       if (!Array.isArray(entries)) continue;
       for (const entry of entries) {
         if (!entry) continue;
-        let isMatch = false;
         const entryObj = typeof entry === "object" ? entry : null;
-        const target = typeof entry === "string" ? entry : (entry?.title || entry?.url || entry?.id || "");
+        const target = typeof entry === "string" ? entry : (entryObj?.title || entryObj?.url || entryObj?.id || "");
+        const compiled = {
+          order: order++,
+          result: buildManualOverrideResult(category, subtype, entryObj, target),
+        };
 
         if (typeof entry === "string") {
-          const normTarget = normalizeManualMatchText(target);
-          if (normTarget && normTarget === normalizedTitle) {
-            isMatch = true;
-          } else if (url && (target === url || url.includes(target))) {
-            isMatch = true;
-          } else if (id && target === id) {
-            isMatch = true;
+          const normTarget = normalizeManualMatchText(entry);
+          if (normTarget && !byTitle.has(normTarget)) {
+            byTitle.set(normTarget, compiled);
+          }
+          if (!byId.has(entry)) {
+            byId.set(entry, compiled);
+          }
+          if (!byExactUrl.has(entry)) {
+            byExactUrl.set(entry, compiled);
+          }
+          if (entry && !/\s/.test(entry)) {
+            urlRules.push({ pattern: entry, compiled });
           }
         } else if (entryObj) {
-          if (entryObj.title && normalizeManualMatchText(entryObj.title) === normalizedTitle) {
-            isMatch = true;
-          } else if (entryObj.url && url && (url === entryObj.url || url.includes(entryObj.url))) {
-            isMatch = true;
-          } else if (entryObj.id && id && id === entryObj.id) {
-            isMatch = true;
-          }
-        }
-
-        if (isMatch) {
-          if (category === "other") {
-            return buildResult(
-              "other",
-              subtype || "unknown",
-              0,
-              [],
-              [entryObj?.reason || `命中手工维护排除名单: ${target}`],
-            );
-          }
-
-          const brand = entryObj?.brand || (category === "grok" ? "grok" : (category === "gemini" ? "gemini" : "codex"));
-          const tags = entryObj?.tags || (category === "codex" ? [subtype] : (category === "sms" ? ["codex", "sms"] : [category, subtype]));
-          let durationDays = entryObj?.durationDays ?? null;
-          let durationLabel = entryObj?.durationLabel ?? null;
-
-          if (durationDays == null && durationLabel == null) {
-            if (category === "gemini") {
-              if (subtype === "gmail") { durationDays = null; durationLabel = "Gmail"; }
-              else if (subtype === "m3" || subtype === "m1") { durationDays = 90; durationLabel = "3M"; }
-              else if (subtype === "m6") { durationDays = 180; durationLabel = "6M"; }
-              else if (subtype === "m12") { durationDays = 365; durationLabel = "12M"; }
-              else if (subtype === "m24" || subtype === "m18") { durationDays = 730; durationLabel = "24M"; }
-            } else if (category === "grok") {
-              if (subtype === "free") { durationDays = null; durationLabel = "Free"; }
-              else if (subtype === "m1") { durationDays = 30; durationLabel = "1M"; }
-              else if (subtype === "m3") { durationDays = 90; durationLabel = "3M"; }
-              else if (subtype === "m12") { durationDays = 365; durationLabel = "12M"; }
+          if (entryObj.title) {
+            const normTitle = normalizeManualMatchText(entryObj.title);
+            if (normTitle && !byTitle.has(normTitle)) {
+              byTitle.set(normTitle, compiled);
             }
           }
-
-          return buildResult(
-            category,
-            subtype,
-            entryObj?.confidence ?? 1.0,
-            tags,
-            [entryObj?.reason || `命中手工维护白名单: ${category}/${subtype}`],
-            {
-              brand,
-              durationDays,
-              durationLabel,
-              ...(entryObj?.bypassPriceFloor ? { bypassPriceFloor: true } : {}),
-            },
-          );
+          if (entryObj.id && !byId.has(entryObj.id)) {
+            byId.set(entryObj.id, compiled);
+          }
+          if (entryObj.url) {
+            if (!byExactUrl.has(entryObj.url)) {
+              byExactUrl.set(entryObj.url, compiled);
+            }
+            urlRules.push({ pattern: entryObj.url, compiled });
+          }
         }
       }
     }
   }
 
-  return null;
+  index = { byTitle, byId, byExactUrl, urlRules };
+  manualOverrideIndexCache.set(manualOverrides, index);
+  return index;
+}
+
+export function matchManualOverride(title, rules = {}, context = {}, precomputedTitleText = null) {
+  const manualOverrides = rules?.manualOverrides;
+  if (!manualOverrides || typeof manualOverrides !== "object") return null;
+
+  const index = getManualOverrideIndex(manualOverrides);
+  const titleText = precomputedTitleText !== null ? precomputedTitleText : stripHtml(title);
+  const normalizedTitle = normalizeManualMatchText(titleText);
+  const url = context?.url ? String(context.url).trim() : "";
+  const id = context?.id ? String(context.id).trim() : "";
+
+  let best = null;
+  if (normalizedTitle) {
+    const titleMatch = index.byTitle.get(normalizedTitle);
+    if (titleMatch) best = titleMatch;
+  }
+
+  if (id) {
+    const idMatch = index.byId.get(id);
+    if (idMatch && (!best || idMatch.order < best.order)) {
+      best = idMatch;
+    }
+  }
+
+  if (url) {
+    const exactUrlMatch = index.byExactUrl.get(url);
+    if (exactUrlMatch && (!best || exactUrlMatch.order < best.order)) {
+      best = exactUrlMatch;
+    }
+    const rulesList = index.urlRules;
+    for (let i = 0; i < rulesList.length; i += 1) {
+      const rule = rulesList[i];
+      if (best && rule.compiled.order >= best.order) break;
+      if (url.includes(rule.pattern)) {
+        best = rule.compiled;
+        break;
+      }
+    }
+  }
+
+  return best ? cloneOverrideResult(best.result) : null;
 }
 
 export function classifyProduct(title, description = "", rules = {}, context = {}) {
@@ -1406,16 +1527,19 @@ export function classifyProduct(title, description = "", rules = {}, context = {
 }
 
 function withCommonFields(raw, source, rules, fields) {
+  const safeSourceUrl = sanitizeHttpUrl(source?.url);
+  const safeFieldUrl = sanitizeHttpUrl(fields.url);
+  const isBareMotherSite = !safeFieldUrl || /^https?:\/\/[^\/]+\/?$/i.test(safeFieldUrl);
+  const url = isBareMotherSite ? safeSourceUrl : safeFieldUrl;
+  if (!url) return null;
+
   const classification = classifyProduct(fields.title, fields.descriptionText, rules, {
-    url: fields.url,
+    url,
     id: `${source.id || source.name}:${fields.sourceProductId}`,
   });
   if (classification.category === "other") return null;
   const price = normalizePrice(fields.price);
   if (!classification.bypassPriceFloor && isBlockedPrice(price, classification.category, classification.subtype, rules)) return null;
-
-  const isBareMotherSite = !fields.url || /^https?:\/\/[^\/]+\/?$/i.test(fields.url);
-  const url = isBareMotherSite ? (source.url || fields.url) : fields.url;
 
   return {
     id: `${source.id || source.name}:${fields.sourceProductId}`,
@@ -1435,7 +1559,7 @@ function withCommonFields(raw, source, rules, fields) {
     url,
     sourceId: source.id || null,
     sourceName: source.name,
-    sourceUrl: source.url,
+    sourceUrl: safeSourceUrl,
     sourceAdapter: source.adapter,
     sourceCategory: fields.sourceCategory || "",
     descriptionText: stripHtml(fields.descriptionText).slice(0, 300),
@@ -1444,10 +1568,13 @@ function withCommonFields(raw, source, rules, fields) {
 }
 
 export function normalizeLdxpProduct(raw, source, rules) {
-  const base = new URL(source.url);
-  const link = raw.link || (raw.goods_key ? `/item/${raw.goods_key}` : "");
+  const safeSourceUrl = sanitizeHttpUrl(source?.url);
+  if (!safeSourceUrl) return null;
+  const base = new URL(safeSourceUrl);
+  const rawLinkUrl = raw.link ? sanitizeHttpUrl(new URL(raw.link, base).href) : null;
+  const fallbackKeyUrl = raw.goods_key ? sanitizeHttpUrl(new URL(`/item/${raw.goods_key}`, base).href) : null;
+  const url = rawLinkUrl || fallbackKeyUrl || safeSourceUrl;
   const stockCount = Number(raw.extend?.stock_count);
-  const url = link ? new URL(link, base).href : source.url;
 
   return withCommonFields(raw, source, rules, {
     sourceProductId: raw.goods_key || raw.id || raw.link || raw.name,
@@ -1466,7 +1593,9 @@ export function normalizeLdxpProduct(raw, source, rules) {
 }
 
 export function normalizeAcgProduct(raw, source, rules) {
-  const base = new URL(source.url);
+  const safeSourceUrl = sanitizeHttpUrl(source?.url);
+  if (!safeSourceUrl) return null;
+  const base = new URL(safeSourceUrl);
   const stockCount = Number(raw.stock);
   const isSoldOut = raw.stock_state === 0 || raw.stock === "已售罄" || stockCount === 0;
   const stockStatus = isSoldOut
@@ -1498,7 +1627,9 @@ export function normalizeAcgProduct(raw, source, rules) {
 }
 
 export function normalizeDujiaoProduct(raw, source, rules) {
-  const base = new URL(source.url);
+  const safeSourceUrl = sanitizeHttpUrl(source?.url);
+  if (!safeSourceUrl) return null;
+  const base = new URL(safeSourceUrl);
   const title = textOf(raw.title || raw.name);
   const descriptionText = `${textOf(raw.description)} ${stripHtml(raw.content)}`.trim();
   const rawStock = (Number(raw.auto_stock_available) || 0) + (Number(raw.manual_stock_available) || 0);
@@ -1569,11 +1700,15 @@ export function normalizeDujiaoProducts(raw, source, rules) {
   return single ? [single] : [];
 }
 
-export function normalize16688Product(raw, source, rules, categoryMap = {}) {
-  const base = new URL(source.url);
+export function normalize16688Product(raw, source, rules, categoryMap = new Map()) {
+  const safeSourceUrl = sanitizeHttpUrl(source?.url);
+  if (!safeSourceUrl) return null;
+  const base = new URL(safeSourceUrl);
   const stockCount = Number(raw.stock_available_quantity);
-  const categoryName = categoryMap[raw.goods_category_no] || "";
-  const url = raw.goods_no ? new URL(`/goods/${raw.goods_no}`, base).href : source.url;
+  const categoryName = categoryMap instanceof Map
+    ? (categoryMap.get(raw.goods_category_no) || "")
+    : (categoryMap && Object.hasOwn(categoryMap, raw.goods_category_no) ? categoryMap[raw.goods_category_no] : "");
+  const url = raw.goods_no ? new URL(`/goods/${raw.goods_no}`, base).href : safeSourceUrl;
 
   return withCommonFields(raw, source, rules, {
     sourceProductId: raw.goods_no || raw.id || raw.name,

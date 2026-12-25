@@ -28,7 +28,7 @@ export async function writeAtomic(targetPath, content) {
   }
 }
 
-export async function writeJsonAtomic(targetPath, data) {
-  const content = `${JSON.stringify(data, null, 2)}\n`;
+export async function writeJsonAtomic(targetPath, data, { compact = false } = {}) {
+  const content = compact ? JSON.stringify(data) : `${JSON.stringify(data, null, 2)}\n`;
   await writeAtomic(targetPath, content);
 }
