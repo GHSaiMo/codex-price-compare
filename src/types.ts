@@ -136,7 +136,7 @@ export interface SourceConfig {
   apiBase?: string;
   core?: boolean;
   disabledReason?: string;
-  lastDisabledAt?: string;
+  disabledAt?: string;
 }
 
 export interface SourcesDocument {

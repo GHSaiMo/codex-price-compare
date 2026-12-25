@@ -812,7 +812,7 @@ function extractAdminToken(request) {
 function resolveAdminAllowedIps(options = {}) {
   const explicit = options.adminAllowedIps ?? process.env.ADMIN_ALLOWED_IPS ?? "";
   if (String(explicit).trim()) return String(explicit).trim();
-  const bindHost = options.adminBindHost ?? process.env.ADMIN_BIND_HOST ?? ADMIN_BIND_HOST;
+  const bindHost = (options.adminBindHost ?? process.env.ADMIN_BIND_HOST) || ADMIN_BIND_HOST;
   return isLoopbackBindHost(bindHost) ? DEFAULT_LOOPBACK_CIDRS : DEFAULT_ADMIN_LAN_CIDRS;
 }
 

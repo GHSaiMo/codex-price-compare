@@ -991,7 +991,11 @@ export async function probeAndRecoverDisabledSources(sources, {
       delete recoveredMap.get(source.id).disabledReason;
 
       delete lastFailures[source.id];
-      lastSuccess[source.id] = now.toISOString();
+      if (source.adapter === "ldxp") {
+        delete lastSuccess[source.id];
+      } else {
+        lastSuccess[source.id] = now.toISOString();
+      }
       lastDisabledProbes[source.id] = {
         at: now.toISOString(),
         ok: true,
